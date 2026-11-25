@@ -113,6 +113,21 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       aud?: string | string[];
     },
   ): Promise<AuthUser> {
+    // Review 2026-11-25 (HIGH): a refresh token signed with the same secret
+    // must never authenticate an API request — it would strip organizationId
+    // and silently skip the RLS transaction in OrgContextInterceptor.
+    // Case-insensitive: local tokens use `typ: 'refresh'`; Keycloak refresh
+    // tokens carry `typ: 'Refresh'` and must be rejected the same way.
+    if (
+      typeof payload.typ === 'string' &&
+      payload.typ.toLowerCase() === 'refresh'
+    ) {
+      throw new UnauthorizedException({
+        error: 'UNAUTHORIZED',
+        message: 'Refresh tokens cannot authenticate API requests',
+      });
+    }
+
     const isKeycloak =
       !!payload.iss &&
       !!this.keycloakIssuer &&

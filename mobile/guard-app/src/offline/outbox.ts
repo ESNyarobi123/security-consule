@@ -1,3 +1,4 @@
+import { getStoredUser } from '@/services/auth-store';
 import { getDb } from './db';
 import type {
   EnqueueAlertnessConfirmInput,
@@ -19,6 +20,7 @@ type SqlRow = {
   status: string;
   server_id: string | null;
   server_message: string | null;
+  owner_id: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -38,6 +40,12 @@ function mapRow(row: SqlRow): OutboxRow {
   };
 }
 
+/** The guard this device is signed in as, or null before login. */
+async function currentOwnerId(): Promise<string | null> {
+  const user = await getStoredUser();
+  return user?.id ?? null;
+}
+
 async function insertEvent(
   clientEventId: string,
   eventType: OutboxRow['eventType'],
@@ -48,13 +56,14 @@ async function insertEvent(
   const now = new Date().toISOString();
   await db.runAsync(
     `INSERT INTO sync_outbox
-      (client_event_id, event_type, device_time, payload_json, status, created_at, updated_at)
-     VALUES (?, ?, ?, ?, 'PENDING', ?, ?)`,
+      (client_event_id, event_type, device_time, payload_json, status, owner_id, created_at, updated_at)
+     VALUES (?, ?, ?, ?, 'PENDING', ?, ?, ?)`,
     [
       clientEventId,
       eventType,
       deviceTime,
       JSON.stringify(payload),
+      await currentOwnerId(),
       now,
       now,
     ],
@@ -177,12 +186,25 @@ export async function countPending(): Promise<number> {
   return row?.c ?? 0;
 }
 
+/**
+ * Rows this device may push under the current login.
+ *
+ * Review 2026-11-25 (HIGH):
+ *  - SYNCING included: a row left SYNCING by a kill mid-apply was stranded
+ *    forever. The server dedupes by clientEventId, so re-sending is safe.
+ *  - owner_id filter: another guard's queued events must never be pushed
+ *    under this guard's token (CLOCK_IN is attributed to the caller).
+ *    NULL owners are pre-migration rows and are claimed once, on send.
+ */
 export async function listSyncable(): Promise<OutboxRow[]> {
   const db = await getDb();
+  const ownerId = await currentOwnerId();
   const rows = await db.getAllAsync<SqlRow>(
     `SELECT * FROM sync_outbox
-     WHERE status IN ('PENDING', 'REJECTED')
+     WHERE status IN ('PENDING', 'SYNCING', 'REJECTED')
+       AND (owner_id = ? OR owner_id IS NULL)
      ORDER BY id ASC`,
+    [ownerId],
   );
   return rows.map(mapRow);
 }
@@ -193,9 +215,49 @@ export async function markSyncing(ids: number[]): Promise<void> {
   const now = new Date().toISOString();
   const placeholders = ids.map(() => '?').join(',');
   await db.runAsync(
-    `UPDATE sync_outbox SET status = 'SYNCING', updated_at = ? WHERE id IN (${placeholders})`,
-    [now, ...ids],
+    `UPDATE sync_outbox
+     SET status = 'SYNCING',
+         owner_id = COALESCE(owner_id, ?),
+         updated_at = ?
+     WHERE id IN (${placeholders})`,
+    [await currentOwnerId(), now, ...ids],
   );
+}
+
+/**
+ * Review 2026-11-25 (HIGH): a re-press of "Clock in" minted a fresh
+ * clientEventId, so the UNIQUE dedupe never saw it as a duplicate and the
+ * guard got two clock-ins. An in-flight CLOCK_IN for the same site blocks a
+ * second enqueue.
+ */
+export async function findPendingClockIn(
+  siteId: string,
+  shiftId?: string,
+): Promise<OutboxRow | null> {
+  const db = await getDb();
+  const ownerId = await currentOwnerId();
+  const rows = await db.getAllAsync<SqlRow>(
+    `SELECT * FROM sync_outbox
+     WHERE event_type = 'CLOCK_IN'
+       AND status IN ('PENDING', 'SYNCING')
+       AND (owner_id = ? OR owner_id IS NULL)
+     ORDER BY id DESC`,
+    [ownerId],
+  );
+  for (const row of rows) {
+    try {
+      const payload = JSON.parse(row.payload_json) as {
+        siteId?: string;
+        shiftId?: string | null;
+      };
+      if (payload.siteId !== siteId) continue;
+      if (shiftId && payload.shiftId && payload.shiftId !== shiftId) continue;
+      return mapRow(row);
+    } catch {
+      // Unparsable legacy payload — ignore and keep looking.
+    }
+  }
+  return null;
 }
 
 export async function applySyncResult(

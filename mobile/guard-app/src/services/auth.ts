@@ -1,4 +1,4 @@
-import { apiRequest } from '@/services/api';
+import { apiRequest, logoutRemote } from '@/services/api';
 import {
   clearSession,
   setSession,
@@ -48,5 +48,8 @@ export async function login(
 }
 
 export async function logout(): Promise<void> {
+  // Review 2026-11-25 (HIGH): revoke the refresh token server-side
+  // (best-effort) so a copied token dies with the sign-out.
+  await logoutRemote();
   await clearSession();
 }

@@ -1,5 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
+  ArrayMaxSize,
   IsArray,
   IsDateString,
   IsEnum,
@@ -281,8 +282,12 @@ export class FieldSyncEventDto {
 }
 
 export class FieldSyncBatchDto {
-  @ApiProperty({ type: [FieldSyncEventDto] })
+  // Review 2026-11-25 (HIGH): a batch is processed inside ONE 30s request
+  // transaction, so an unbounded backlog could never drain. Cap it; the app
+  // sends chunks of 50 and retries what is left.
+  @ApiProperty({ type: [FieldSyncEventDto], maximum: 200 })
   @IsArray()
+  @ArrayMaxSize(200)
   @ValidateNested({ each: true })
   @Type(() => FieldSyncEventDto)
   events!: FieldSyncEventDto[];

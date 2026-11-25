@@ -20,6 +20,12 @@
 
 api.hisgc.co.tz {
 	encode gzip
+	# Review 2026-11-25 (HIGH): the service-to-service surface (invoice
+	# payments, device/ANPR ingest) is token-guarded but must not be reachable
+	# from the internet at all. Caddy matches handle blocks in order.
+	handle /api/v1/internal/* {
+		respond "Not Found" 404
+	}
 	handle /api/v1/reporting* {
 		reverse_proxy reporting-service:4005
 	}

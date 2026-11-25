@@ -12,6 +12,8 @@ import {
   OrgContextInterceptor,
   PrismaService,
   ResponseInterceptor,
+  resolveCorsOrigin,
+  swaggerEnabled,
 } from '@pssms/shared';
 import { AppModule } from './app.module';
 
@@ -22,7 +24,13 @@ async function bootstrap() {
     AppModule,
     // 5MB docs + multipart overhead (fields). Was 4MB — larger uploads
     // truncated parsing and surfaced as missing resourceType/resourceId.
-    new FastifyAdapter({ logger: true, bodyLimit: 6 * 1024 * 1024 }),
+    // trustProxy: prod sits behind Caddy — without it req.ip is the proxy
+    // address and rate limiting / login lockout bucket ALL clients together.
+    new FastifyAdapter({
+      logger: true,
+      bodyLimit: 6 * 1024 * 1024,
+      trustProxy: true,
+    }),
   );
 
   // Action endpoints such as POST /procurement/purchase-orders/:id/submit,
@@ -46,7 +54,9 @@ async function bootstrap() {
   // Fastify @fastify/cors defaults to GET,HEAD,POST only — browsers then
   // block PATCH/PUT/DELETE (e.g. Apply roles) with opaque "Failed to fetch".
   app.enableCors({
-    origin: true,
+    // Review 2026-11-25 (HIGH): was `origin: true` — any site could call the
+    // API with credentials. Now an allowlist (CORS_ORIGINS, else first-party).
+    origin: resolveCorsOrigin(),
     credentials: true,
     methods: ['GET', 'HEAD', 'PUT', 'PATCH', 'POST', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Authorization', 'Content-Type', 'Accept', 'X-Request-Id'],
@@ -132,10 +142,14 @@ async function bootstrap() {
     .addTag('Internal')
     .build();
 
-  const document = SwaggerModule.createDocument(app, swaggerConfig);
-  SwaggerModule.setup('docs', app, document, {
-    jsonDocumentUrl: 'docs-json',
-  });
+  // Review 2026-11-25 (HIGH): Swagger was publicly served in production,
+  // exposing the full internal API surface. Dev-only unless SWAGGER_ENABLED.
+  if (swaggerEnabled()) {
+    const document = SwaggerModule.createDocument(app, swaggerConfig);
+    SwaggerModule.setup('docs', app, document, {
+      jsonDocumentUrl: 'docs-json',
+    });
+  }
 
   const port = Number(process.env.CORE_API_PORT ?? 4001);
   await app.listen(port, '0.0.0.0');

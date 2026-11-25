@@ -21,7 +21,9 @@ export default function AttendanceScreen() {
   const [deployed, setDeployed] = useState<Deployment[]>([]);
   const [openGuardIds, setOpenGuardIds] = useState<Set<string>>(new Set());
   const [names, setNames] = useState<Record<string, string>>({});
-  const [remarks, setRemarks] = useState('');
+  // Review 2026-11-25 (HIGH): per-guard remark (keyed by deployment id) — a
+  // shared field let a note typed for one guard be submitted on another.
+  const [remarks, setRemarks] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [acting, setActing] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -74,7 +76,7 @@ export default function AttendanceScreen() {
     }
   }
 
-  async function onClockIn(guardId: string) {
+  async function onClockIn(deploymentId: string, guardId: string) {
     if (!online || !site?.id) return;
     setActing(`in-${guardId}`);
     setError(null);
@@ -82,8 +84,9 @@ export default function AttendanceScreen() {
       await supervisorClockIn({
         guardId,
         siteId: site.id,
-        remarks: remarks.trim() || undefined,
+        remarks: (remarks[deploymentId] ?? '').trim() || undefined,
       });
+      setRemarks((prev) => ({ ...prev, [deploymentId]: '' }));
       await load();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Clock-in failed');
@@ -112,12 +115,6 @@ export default function AttendanceScreen() {
           ) : null}
           {error ? <Banner tone="error" icon="alert-circle" text={error} /> : null}
           <Section title="Supervisor clock-in" icon="log-in-outline" />
-          <Field
-            icon="create-outline"
-            placeholder="Optional note for the clock-in"
-            value={remarks}
-            onChangeText={setRemarks}
-          />
           {clockable.length === 0 ? (
             <Card>
               <Empty
@@ -133,13 +130,21 @@ export default function AttendanceScreen() {
                   {names[d.guardId] ?? d.guardId.slice(0, 8)}
                 </Text>
                 <StatusPill value="Not clocked in" />
+                <Field
+                  icon="create-outline"
+                  placeholder="Optional note for this clock-in"
+                  value={remarks[d.id] ?? ''}
+                  onChangeText={(text) =>
+                    setRemarks((prev) => ({ ...prev, [d.id]: text }))
+                  }
+                />
                 <Button
                   label="Clock in"
                   icon="log-in-outline"
                   tone="navy"
                   disabled={!online}
                   busy={acting === `in-${d.guardId}`}
-                  onPress={() => void onClockIn(d.guardId)}
+                  onPress={() => void onClockIn(d.id, d.guardId)}
                 />
               </Card>
             ))

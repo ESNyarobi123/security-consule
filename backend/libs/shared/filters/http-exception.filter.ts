@@ -91,7 +91,15 @@ export class HttpExceptionFilter implements ExceptionFilter {
         message = UNAUTHORIZED_MESSAGE;
       }
     } else if (exception instanceof Error) {
-      message = exception.message;
+      // Review 2026-11-25 (HIGH): a 500 used to leak exception.message
+      // (Prisma/schema details) to the client with no server-side trace.
+      // Log the full error with the requestId; the client gets that id only.
+      // eslint-disable-next-line no-console
+      console.error(
+        `[${requestId}] ${request.method} ${request.url} — unhandled error`,
+        exception,
+      );
+      message = `Internal server error (requestId: ${requestId})`;
     }
 
     void response.status(status).send({

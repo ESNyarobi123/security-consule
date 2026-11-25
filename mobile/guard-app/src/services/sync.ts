@@ -24,7 +24,14 @@ export type SyncSummary = {
 };
 
 /**
- * Push PENDING/REJECTED outbox rows to core-api POST /field/sync.
+ * Review 2026-11-25 (HIGH): the server runs a batch inside one request
+ * transaction (30s cap) and accepts at most 200 events. Send in chunks so a
+ * long backlog drains progressively instead of failing as a whole.
+ */
+const SYNC_CHUNK_SIZE = 50;
+
+/**
+ * Push PENDING/SYNCING/REJECTED outbox rows to core-api POST /field/sync.
  * Guard attendance only — never customers/access/payroll.
  */
 export async function syncOutboxNow(): Promise<SyncSummary> {
@@ -36,43 +43,53 @@ export async function syncOutboxNow(): Promise<SyncSummary> {
   const byClientId = new Map(rows.map((r) => [r.clientEventId, r]));
   await markSyncing(rows.map((r) => r.id));
 
+  const allResults: FieldSyncResult[] = [];
+  let sent = 0;
+
   try {
-    const events = rows.map((r) => ({
-      type: r.eventType,
-      clientEventId: r.clientEventId,
-      deviceTime: r.deviceTime,
-      payload: JSON.parse(r.payloadJson) as Record<string, unknown>,
-    }));
+    for (let i = 0; i < rows.length; i += SYNC_CHUNK_SIZE) {
+      const chunk = rows.slice(i, i + SYNC_CHUNK_SIZE);
+      const events = chunk.map((r) => ({
+        type: r.eventType,
+        clientEventId: r.clientEventId,
+        deviceTime: r.deviceTime,
+        payload: JSON.parse(r.payloadJson) as Record<string, unknown>,
+      }));
 
-    const results = await apiRequest<FieldSyncResult[]>('/field/sync', {
-      method: 'POST',
-      body: { events },
-    });
+      const results = await apiRequest<FieldSyncResult[]>('/field/sync', {
+        method: 'POST',
+        body: { events },
+      });
+      sent += events.length;
 
-    for (const result of results) {
-      await applySyncResult(
-        result.clientEventId,
-        result.status,
-        result.serverId,
-        result.message,
-      );
+      for (const result of results) {
+        await applySyncResult(
+          result.clientEventId,
+          result.status,
+          result.serverId,
+          result.message,
+        );
 
-      if (result.status === 'ACCEPTED' || result.status === 'DUPLICATE') {
-        const row = byClientId.get(result.clientEventId);
-        if (row?.eventType === 'CLOCK_IN' && result.serverId) {
-          await setOpenAttendanceId(result.serverId);
-        }
-        if (row?.eventType === 'CLOCK_OUT') {
-          await clearOpenAttendanceId();
+        if (result.status === 'ACCEPTED' || result.status === 'DUPLICATE') {
+          const row = byClientId.get(result.clientEventId);
+          if (row?.eventType === 'CLOCK_IN' && result.serverId) {
+            await setOpenAttendanceId(result.serverId);
+          }
+          if (row?.eventType === 'CLOCK_OUT') {
+            await clearOpenAttendanceId();
+          }
         }
       }
+
+      allResults.push(...results);
     }
 
-    // Any still SYNCING (missing from response) → PENDING
+    // Any still SYNCING (missing from a response) → PENDING
     await revertSyncingToPending();
 
-    return { sent: events.length, results };
+    return { sent, results: allResults };
   } catch (err) {
+    // Chunks that already succeeded stay applied; the rest go back to queue.
     await revertSyncingToPending();
     throw err;
   }

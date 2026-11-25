@@ -9,6 +9,8 @@ import {
   assertStrongJwtSecret,
   HttpExceptionFilter,
   ResponseInterceptor,
+  resolveCorsOrigin,
+  swaggerEnabled,
 } from '@pssms/shared';
 import { AppModule } from './app.module';
 
@@ -22,7 +24,8 @@ async function bootstrap() {
 
   app.setGlobalPrefix('api/v1');
   app.enableCors({
-    origin: true,
+    // Review 2026-11-25 (HIGH): allowlist instead of reflecting any origin.
+    origin: resolveCorsOrigin(),
     credentials: true,
     methods: ['GET', 'HEAD', 'PUT', 'PATCH', 'POST', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Authorization', 'Content-Type', 'Accept', 'X-Request-Id'],
@@ -49,8 +52,11 @@ async function bootstrap() {
     .addTag('Internal')
     .build();
 
-  const document = SwaggerModule.createDocument(app, swaggerConfig);
-  SwaggerModule.setup('docs', app, document);
+  // Review 2026-11-25 (HIGH): Swagger is dev-only unless SWAGGER_ENABLED.
+  if (swaggerEnabled()) {
+    const document = SwaggerModule.createDocument(app, swaggerConfig);
+    SwaggerModule.setup('docs', app, document);
+  }
 
   const port = Number(process.env.REPORTING_SERVICE_PORT ?? 4005);
   await app.listen(port, '0.0.0.0');

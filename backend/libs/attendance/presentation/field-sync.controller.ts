@@ -5,6 +5,7 @@ import {
   ApiOperation,
   ApiTags,
 } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { AuthUser, CurrentUser } from '@pssms/shared';
 import { FieldSyncService } from '../application/field-sync.service';
 import {
@@ -19,6 +20,9 @@ export class FieldSyncController {
   constructor(private readonly service: FieldSyncService) {}
 
   @Post()
+  // Review 2026-11-25 (HIGH): each event opens a transaction; cap the rate a
+  // single device can drive. 60 batches/min = 3000 events/min at chunk size 50.
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
   @ApiOperation({
     summary: 'Offline-first batch sync (guard mobile app)',
     description:

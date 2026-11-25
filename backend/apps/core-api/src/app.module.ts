@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
+import { APP_GUARD } from '@nestjs/core';
+import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { PrismaModule } from '@pssms/shared';
 import { IdentityModule } from '@pssms/identity';
 import { EnterpriseModule } from '@pssms/enterprise';
@@ -43,6 +45,15 @@ import { join } from 'path';
         join(process.cwd(), '.env'),
       ],
     }),
+    // Review 2026-11-25 (HIGH): global rate limiting. In-memory tracker is
+    // correct for this deployment (single core-api instance). Per-route
+    // stricter limits live on auth endpoints (login/refresh/logout).
+    ThrottlerModule.forRoot([
+      {
+        ttl: Number(process.env.CORE_THROTTLE_TTL ?? 60_000),
+        limit: Number(process.env.CORE_THROTTLE_LIMIT ?? 240),
+      },
+    ]),
     PrismaModule,
     AuditModule,
     IdentityModule,
@@ -76,6 +87,11 @@ import { join } from 'path';
     DevicesInternalController,
     DeveloperIntegrationsController,
   ],
-  providers: [DeveloperIntegrationsService],
+  providers: [
+    DeveloperIntegrationsService,
+    // Registered in the root module so it runs BEFORE JwtAuthGuard — public
+    // routes (login, refresh) are throttled without needing a token.
+    { provide: APP_GUARD, useClass: ThrottlerGuard },
+  ],
 })
 export class AppModule {}

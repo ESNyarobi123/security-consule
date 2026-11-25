@@ -15,6 +15,7 @@ import {
   ApiQuery,
   ApiTags,
 } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { AppointmentStatus } from '@prisma/client';
 import {
   AuthUser,
@@ -179,6 +180,9 @@ export class VisitorsController {
   @ApiBearerAuth()
   @UseGuards(PermissionsGuard)
   @RequirePermissions('visitors.manage')
+  // Review 2026-11-25 (HIGH): visitor codes are short and guessable — a
+  // tight per-route limit blunts brute force even from a valid gate login.
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
   @ApiOperation({ summary: 'Gate officer verifies visitor code' })
   @ApiOkResponse({ type: GateVerifyResponseDto })
   gateVerify(@Body() dto: GateVerifyDto, @CurrentUser() user: AuthUser) {

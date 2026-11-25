@@ -4,6 +4,16 @@ Review kamili ya: **backend web API** (api-gateway, core-api, identity, shared, 
 **guard-app**, **gate-verification-app**, **supervisor-app**. Kila sehemu ilisomwa code halisi
 (file-by-file kwa apps zote tatu; bootstrap, auth plumbing, na mobile-facing endpoints kwa backend).
 
+> **Status (2026-11-25, baada ya review):** CRITICAL zote 3 na HIGH zote zimerekebishwa kwenye code
+> (commit `c0ded90` = CRITICAL; HIGH ziko kwenye working tree). Kinachobaki ni hatua za server:
+> rotate `JWT_SECRET`, `PSSMS_APP_PASSWORD`, `INTEGRATION_SERVICE_TOKEN` na passwords za demo accounts
+> kwenye `infra/docker/.env.prod`, kisha deploy. Rekebisho za HIGH: refresh sessions (DB-backed,
+> rotation + reuse detection + logout + revoke kwa password change), `typ` check kwenye strategy,
+> Throttler + login lockout kwenye core-api, apps hazitoki tena kwa network error, outbox ya guard-app
+> ina per-guard ownership + duplicate clock-in block + SYNCING recovery, `/field/sync` ina batch cap,
+> internal surface imefungwa (Caddy 404 + token guard constant-time), CORS allowlist, Swagger dev-only,
+> 500 halimwagiki, na supervisor notes ni per-item.
+
 **Verdict fupi:** Application layer iko nzuri kwa ujumla — site/branch scoping inatumika consistently,
 audit trails zipo, tokens ziko SecureStore kwenye apps, outbox ya guard-app ina msingi mzuri
 (UNIQUE clientEventId, DUPLICATE semantics). **Ila si production-ready** kwa sababu za: secrets

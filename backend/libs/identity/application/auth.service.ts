@@ -3,9 +3,11 @@ import {
   UnauthorizedException,
   ForbiddenException,
   BadRequestException,
+  HttpException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
+import { createHash, randomUUID } from 'node:crypto';
 import * as bcrypt from 'bcryptjs';
 import {
   PrismaService,
@@ -31,12 +33,58 @@ export class AuthService {
     private readonly config: ConfigService,
   ) {}
 
+  // Review 2026-11-25 (HIGH): in-memory login lockout. Prod runs a single
+  // core-api instance, so one map covers all attempts; a restart clears it,
+  // which only briefly loosens the lock — acceptable for online guessing.
+  private static readonly LOCKOUT_THRESHOLD = 5;
+  private static readonly FAILURE_WINDOW_MS = 15 * 60_000;
+  private static readonly LOCKOUT_MS = 15 * 60_000;
+  private readonly failedLogins = new Map<
+    string,
+    { count: number; firstAt: number; lockedUntil?: number }
+  >();
+
+  private assertNotLocked(emailKey: string): void {
+    const entry = this.failedLogins.get(emailKey);
+    if (!entry?.lockedUntil) return;
+    if (entry.lockedUntil > Date.now()) {
+      throw new HttpException(
+        {
+          error: 'RATE_LIMITED',
+          message: 'Too many failed login attempts — try again later',
+        },
+        429,
+      );
+    }
+    this.failedLogins.delete(emailKey);
+  }
+
+  private recordFailure(emailKey: string): void {
+    if (this.failedLogins.size > 50_000) this.failedLogins.clear();
+    const now = Date.now();
+    const entry = this.failedLogins.get(emailKey);
+    if (!entry || now - entry.firstAt > AuthService.FAILURE_WINDOW_MS) {
+      this.failedLogins.set(emailKey, { count: 1, firstAt: now });
+      return;
+    }
+    entry.count += 1;
+    if (entry.count >= AuthService.LOCKOUT_THRESHOLD) {
+      entry.lockedUntil = now + AuthService.LOCKOUT_MS;
+    }
+  }
+
+  private recordSuccess(emailKey: string): void {
+    this.failedLogins.delete(emailKey);
+  }
+
   async login(
     dto: LoginDto,
     meta?: { ip?: string; userAgent?: string },
   ): Promise<LoginResponseDto> {
+    const emailKey = dto.email.toLowerCase();
+    this.assertNotLocked(emailKey);
     const user = await this.prisma.user.findUnique({
-      where: { email: dto.email.toLowerCase() },
+      where: { email: emailKey },
       include: {
         roles: {
           include: {
@@ -53,6 +101,7 @@ export class AuthService {
     });
 
     const fail = async () => {
+      this.recordFailure(emailKey);
       if (user) {
         await this.prisma.loginHistory.create({
           data: {
@@ -86,6 +135,7 @@ export class AuthService {
         });
       }
       if (!user!.mfaSecret || !verifyTotp(user!.mfaSecret, dto.mfaCode)) {
+        this.recordFailure(emailKey);
         await this.prisma.loginHistory.create({
           data: {
             userId: user!.id,
@@ -102,7 +152,8 @@ export class AuthService {
     }
 
     const profile = await this.toProfile(user!);
-    const tokens = await this.issueTokens(profile);
+    this.recordSuccess(emailKey);
+    const tokens = await this.issueTokens(profile, meta);
 
     await this.prisma.$transaction([
       this.prisma.loginHistory.create({
@@ -137,6 +188,7 @@ export class AuthService {
   async changePassword(
     userId: string,
     dto: ChangePasswordDto,
+    meta?: { ip?: string; userAgent?: string },
   ): Promise<LoginResponseDto> {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user || !user.isActive) {
@@ -180,30 +232,136 @@ export class AuthService {
       data: { passwordHash, mustChangePassword: false },
     });
 
+    // Review 2026-11-25 (HIGH): a password change kills every live refresh
+    // session — stolen tokens stop working immediately — before new ones mint.
+    await this.revokeAllForUser(userId, 'password_change');
+
     const profile = await this.loadProfile(userId);
-    const tokens = await this.issueTokens(profile);
+    const tokens = await this.issueTokens(profile, meta);
     return { tokens, user: profile };
   }
 
-  async refresh(refreshToken: string): Promise<LoginResponseDto['tokens']> {
+  /**
+   * Review 2026-11-25 (HIGH): stateful refresh with rotation + reuse detection.
+   * Every refresh consumes the presented token (revoked 'rotated') and mints a
+   * new one in the same family. Presenting an already-consumed token is theft
+   * evidence: the whole family is revoked and every device must re-login.
+   */
+  async refresh(
+    refreshToken: string,
+    meta?: { ip?: string; userAgent?: string },
+  ): Promise<LoginResponseDto['tokens']> {
+    let payload: { sub: string; typ?: string };
     try {
-      const payload = await this.jwt.verifyAsync<{
-        sub: string;
-        typ?: string;
-      }>(refreshToken, {
+      payload = await this.jwt.verifyAsync(refreshToken, {
         secret: this.config.get<string>('JWT_SECRET'),
       });
-      if (payload.typ !== 'refresh') {
-        throw new UnauthorizedException('Invalid refresh token');
-      }
-      const profile = await this.loadProfile(payload.sub);
-      return this.issueTokens(profile);
     } catch {
       throw new UnauthorizedException({
         error: 'UNAUTHORIZED',
         message: 'Invalid or expired refresh token',
       });
     }
+    if (payload.typ !== 'refresh') {
+      throw new UnauthorizedException({
+        error: 'UNAUTHORIZED',
+        message: 'Invalid or expired refresh token',
+      });
+    }
+
+    const session = await this.prisma.refreshSession.findUnique({
+      where: { tokenHash: this.hashToken(refreshToken) },
+    });
+    if (!session || session.expiresAt < new Date()) {
+      throw new UnauthorizedException({
+        error: 'UNAUTHORIZED',
+        message: 'Invalid or expired refresh token',
+      });
+    }
+
+    if (session.revokedAt && session.revokedReason === 'rotated') {
+      await this.revokeFamily(session.familyId, 'reuse_detected');
+      throw new UnauthorizedException({
+        error: 'REFRESH_REUSE_DETECTED',
+        message: 'Refresh token reuse detected — all sessions revoked',
+      });
+    }
+    if (session.revokedAt) {
+      throw new UnauthorizedException({
+        error: 'UNAUTHORIZED',
+        message: 'Invalid or expired refresh token',
+      });
+    }
+
+    // Claim the token atomically first (guards two parallel refreshes racing
+    // on the same token); losing the race is treated as reuse.
+    const claim = await this.prisma.refreshSession.updateMany({
+      where: { id: session.id, revokedAt: null },
+      data: { revokedAt: new Date(), revokedReason: 'rotated' },
+    });
+    if (claim.count === 0) {
+      await this.revokeFamily(session.familyId, 'reuse_detected');
+      throw new UnauthorizedException({
+        error: 'REFRESH_REUSE_DETECTED',
+        message: 'Refresh token reuse detected — all sessions revoked',
+      });
+    }
+
+    let profile: AuthUserProfileDto;
+    try {
+      profile = await this.loadProfile(session.userId);
+    } catch {
+      // Deactivated or deleted mid-session: nothing in this family survives.
+      await this.revokeFamily(session.familyId, 'inactive');
+      throw new UnauthorizedException({
+        error: 'UNAUTHORIZED',
+        message: 'Invalid or expired refresh token',
+      });
+    }
+
+    return this.issueTokens(profile, meta, session.familyId);
+  }
+
+  /** Review 2026-11-25 (HIGH): revoke one refresh token (logout). */
+  async logout(refreshToken?: string): Promise<void> {
+    if (!refreshToken) return;
+    await this.prisma.refreshSession.updateMany({
+      where: {
+        tokenHash: this.hashToken(refreshToken),
+        revokedAt: null,
+      },
+      data: { revokedAt: new Date(), revokedReason: 'logout' },
+    });
+  }
+
+  private async revokeAllForUser(
+    userId: string,
+    reason: string,
+  ): Promise<void> {
+    await this.prisma.refreshSession.updateMany({
+      where: { userId, revokedAt: null },
+      data: { revokedAt: new Date(), revokedReason: reason },
+    });
+  }
+
+  private async revokeFamily(familyId: string, reason: string): Promise<void> {
+    await this.prisma.refreshSession.updateMany({
+      where: { familyId, revokedAt: null },
+      data: { revokedAt: new Date(), revokedReason: reason },
+    });
+  }
+
+  private hashToken(token: string): string {
+    return createHash('sha256').update(token).digest('hex');
+  }
+
+  private refreshTtlMs(configured: string): number {
+    const m = /^(\d+)([dhm])$/.exec(configured.trim());
+    if (!m) return 7 * 24 * 60 * 60_000;
+    const n = Number(m[1]);
+    const unitMs =
+      m[2] === 'd' ? 86_400_000 : m[2] === 'h' ? 3_600_000 : 60_000;
+    return n * unitMs;
   }
 
   async me(userId: string): Promise<AuthUserProfileDto> {
@@ -300,7 +458,11 @@ export class AuthService {
     };
   }
 
-  private async issueTokens(user: AuthUserProfileDto) {
+  private async issueTokens(
+    user: AuthUserProfileDto,
+    meta?: { ip?: string; userAgent?: string },
+    familyId: string = randomUUID(),
+  ) {
     const accessPayload: AuthUser & { sub: string } = {
       sub: user.id,
       id: user.id,
@@ -325,11 +487,27 @@ export class AuthService {
 
     const [accessToken, refreshToken] = await Promise.all([
       this.jwt.signAsync(accessPayload, { expiresIn }),
+      // jti keeps every refresh token distinct: two signs of the same subject
+      // within the same second would otherwise produce an identical JWT and
+      // collide with the unique tokenHash on rotation.
       this.jwt.signAsync(
-        { sub: user.id, typ: 'refresh' },
+        { sub: user.id, typ: 'refresh', jti: randomUUID() },
         { expiresIn: refreshExpires },
       ),
     ]);
+
+    // Review 2026-11-25 (HIGH): persist only the SHA-256 hash so the token is
+    // rotatable/revocable; the raw token never touches the database.
+    await this.prisma.refreshSession.create({
+      data: {
+        userId: user.id,
+        familyId,
+        tokenHash: this.hashToken(refreshToken),
+        expiresAt: new Date(Date.now() + this.refreshTtlMs(refreshExpires)),
+        ipAddress: meta?.ip,
+        userAgent: meta?.userAgent,
+      },
+    });
 
     return {
       accessToken,

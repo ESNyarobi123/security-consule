@@ -3,7 +3,7 @@ import {
   GPS_DISCLAIMER,
 } from '@/constants/config';
 import { newClientEventId } from '@/lib/uuid';
-import { enqueueClockIn } from '@/offline/outbox';
+import { enqueueClockIn, findPendingClockIn } from '@/offline/outbox';
 import type { OutboxRow } from '@/offline/types';
 import { getMyDuty } from '@/services/duty';
 import {
@@ -27,6 +27,20 @@ export async function enqueueDemoClockIn(): Promise<{
     getMyDuty().catch(() => null),
     getFieldGps({ allowFallback: true }),
   ]);
+
+  // Review 2026-11-25 (HIGH): re-pressing "Clock in" while a CLOCK_IN for
+  // this site is still queued must not mint a second, distinct event — the
+  // server would accept both (unique clientEventId) and the guard would end
+  // up double-clocked-in. Hand back the queued row instead.
+  const pending = await findPendingClockIn(site.id, duty?.shift?.id);
+  if (pending) {
+    return {
+      row: pending,
+      gps,
+      disclaimer: `${DEVICE_TIME_DISCLAIMER} ${GPS_DISCLAIMER}`,
+    };
+  }
+
   const clientEventId = newClientEventId();
   const deviceTime = new Date().toISOString();
 

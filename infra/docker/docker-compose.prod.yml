@@ -215,6 +215,7 @@ services:
         npx prisma db execute --file prisma/migrations/0072_marketing_commission_lifecycle/migration.sql --schema prisma/schema.prisma &&
         npx prisma db execute --file prisma/migrations/0073_employee_branch_staff/migration.sql --schema prisma/schema.prisma &&
         npx prisma db execute --file prisma/migrations/0074_rbac_branch_hr_approvals/migration.sql --schema prisma/schema.prisma &&
+        npx prisma db execute --file prisma/migrations/0075_refresh_sessions/migration.sql --schema prisma/schema.prisma &&
         if [ -z \"$$PSSMS_APP_PASSWORD\" ] || [ \"$$PSSMS_APP_PASSWORD\" = \"CHANGE_ME_strong_app_password\" ] || [ \"$$PSSMS_APP_PASSWORD\" = \"pssms_app_password\" ] || [ \"$${#PSSMS_APP_PASSWORD}\" -lt 16 ]; then echo 'FATAL: PSSMS_APP_PASSWORD must be strong (>=16 chars, not a known default) — it becomes the pssms_app DB role password.' >&2; exit 1; fi &&
         APP_PW=$$(printf '%s' \"$$PSSMS_APP_PASSWORD\" | sed \"s/'/''/g\") &&
         printf \"ALTER ROLE pssms_app WITH LOGIN PASSWORD '%s';\n\" \"$$APP_PW\" > /tmp/app-role-pw.sql &&

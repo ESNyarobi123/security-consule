@@ -35,6 +35,7 @@ model User {
   mustChangePassword Boolean            @default(false) @map("must_change_password")
   loginHistory       LoginHistory[]
   branchAccess       UserBranchAccess[]
+  refreshSessions    RefreshSession[]
   roles              UserRole[]
   siteAccess         UserSiteAccess[]
   organization       Organization       @relation(fields: [organizationId], references: [id])
@@ -43,6 +44,31 @@ model User {
   @@index([organizationId, supplierId])
   @@index([organizationId, b2bPartnerId])
   @@map("users")
+  @@schema("iam")
+}
+
+/// Review 2026-11-25 (HIGH): server-side refresh sessions so refresh tokens
+/// are rotated on every use, revocable (logout / password change), and reuse
+/// of an already-rotated token kills the whole session family. Only the
+/// SHA-256 hash of each token is stored — the raw token lives client-side.
+model RefreshSession {
+  id            String    @id @default(uuid())
+  userId        String    @map("user_id")
+  /// All rotations of one login share a familyId; reuse detection revokes it.
+  familyId      String    @map("family_id")
+  tokenHash     String    @unique @map("token_hash")
+  expiresAt     DateTime  @map("expires_at")
+  revokedAt     DateTime? @map("revoked_at")
+  /// 'rotated' | 'logout' | 'password_change' | 'reuse_detected' | 'inactive'
+  revokedReason String?   @map("revoked_reason")
+  ipAddress     String?   @map("ip_address")
+  userAgent     String?   @map("user_agent")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([familyId])
+  @@map("refresh_sessions")
   @@schema("iam")
 }
 

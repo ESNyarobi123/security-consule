@@ -20,7 +20,9 @@ export default function AlertnessScreen() {
   const [history, setHistory] = useState<AlertnessCheck[]>([]);
   const [names, setNames] = useState<Record<string, string>>({});
   const [board, setBoard] = useState<'pending' | 'history'>('pending');
-  const [remarks, setRemarks] = useState('');
+  // Review 2026-11-25 (HIGH): per-check remark — a shared header field let a
+  // note written for one check be submitted with another guard's check.
+  const [remarks, setRemarks] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [acting, setActing] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -56,8 +58,8 @@ export default function AlertnessScreen() {
     setActing(id);
     setError(null);
     try {
-      await markAlertnessMissed(id, remarks.trim() || undefined);
-      setRemarks('');
+      await markAlertnessMissed(id, (remarks[id] ?? '').trim() || undefined);
+      setRemarks((prev) => ({ ...prev, [id]: '' }));
       await load();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Mark missed failed');
@@ -102,14 +104,6 @@ export default function AlertnessScreen() {
               onPress={() => setBoard('history')}
             />
           </Choices>
-          {board === 'pending' ? (
-            <Field
-              icon="create-outline"
-              placeholder="Optional note when marking missed"
-              value={remarks}
-              onChangeText={setRemarks}
-            />
-          ) : null}
           {busy && rows.length === 0 ? <ActivityIndicator color={colors.navy} /> : null}
         </View>
       }
@@ -140,14 +134,24 @@ export default function AlertnessScreen() {
               <Text style={{ color: colors.ink, fontSize: 13 }}>{item.supervisorRemarks}</Text>
             ) : null}
             {board === 'pending' ? (
-              <Button
-                label="Mark missed"
-                icon="close-circle-outline"
-                tone="danger"
-                disabled={!online}
-                busy={acting === item.id}
-                onPress={() => void onMissed(item.id)}
-              />
+              <>
+                <Field
+                  icon="create-outline"
+                  placeholder={`Optional note for ${label}`}
+                  value={remarks[item.id] ?? ''}
+                  onChangeText={(text) =>
+                    setRemarks((prev) => ({ ...prev, [item.id]: text }))
+                  }
+                />
+                <Button
+                  label="Mark missed"
+                  icon="close-circle-outline"
+                  tone="danger"
+                  disabled={!online}
+                  busy={acting === item.id}
+                  onPress={() => void onMissed(item.id)}
+                />
+              </>
             ) : null}
           </Card>
         );

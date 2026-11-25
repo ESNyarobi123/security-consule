@@ -6,6 +6,7 @@ import {
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { FastifyRequest } from 'fastify';
 import { CurrentUser, Public } from '@pssms/shared';
 import { AuthUser } from '@pssms/shared';
@@ -51,6 +52,9 @@ export class AuthController {
 
   @Public()
   @Post('login')
+  // Review 2026-11-25 (HIGH): route-level throttle on top of the service-side
+  // per-email lockout — 10 attempts/min/IP.
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @ApiOperation({
     summary: 'Login with email and password',
     description:
@@ -68,13 +72,33 @@ export class AuthController {
 
   @Public()
   @Post('refresh')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
   @ApiOperation({
     summary: 'Refresh access token',
-    description: 'Exchange a valid refresh token for a new token pair.',
+    description:
+      'Exchange a valid refresh token for a new token pair. Rotation is one-time: ' +
+      'the presented token is consumed server-side; reusing a consumed token revokes the whole session family.',
   })
   @ApiOkResponse({ type: AuthTokensDto })
-  refresh(@Body() dto: RefreshTokenDto) {
-    return this.authService.refresh(dto.refreshToken);
+  refresh(@Body() dto: RefreshTokenDto, @Req() req: FastifyRequest) {
+    return this.authService.refresh(dto.refreshToken, {
+      ip: req.ip,
+      userAgent: req.headers['user-agent'],
+    });
+  }
+
+  @Public()
+  @Post('logout')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @ApiOperation({
+    summary: 'Revoke a refresh token (logout)',
+    description:
+      'Public so devices can sign out even with an expired access token. ' +
+      'Idempotent: an already-revoked token is accepted silently.',
+  })
+  @ApiOkResponse({ description: 'Token revoked (or already revoked)' })
+  logout(@Body() dto: RefreshTokenDto) {
+    return this.authService.logout(dto.refreshToken);
   }
 
   @Get('me')
@@ -107,8 +131,12 @@ export class AuthController {
   changePassword(
     @CurrentUser() user: AuthUser,
     @Body() dto: ChangePasswordDto,
+    @Req() req: FastifyRequest,
   ) {
-    return this.authService.changePassword(user.id, dto);
+    return this.authService.changePassword(user.id, dto, {
+      ip: req.ip,
+      userAgent: req.headers['user-agent'],
+    });
   }
 
   @Get('mfa/status')

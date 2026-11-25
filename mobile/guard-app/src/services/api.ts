@@ -30,15 +30,23 @@ type RequestOptions = {
   auth?: boolean;
 };
 
-let refreshInflight: Promise<string | null> | null = null;
+type RefreshOutcome = 'rotated' | 'invalid' | 'transient';
 
-/** One shared refresh, same idea as the web portals: a 401 retries once. */
-async function refreshAccessToken(): Promise<string | null> {
+let refreshInflight: Promise<RefreshOutcome> | null = null;
+
+/**
+ * One shared refresh, same idea as the web portals: a 401 retries once.
+ * Review 2026-11-25 (HIGH): only a definitive server rejection (401/403 from
+ * /auth/refresh, or no stored token) ends the session. A network error, 5xx
+ * or 429 is 'transient' — the guard stays logged in and the next attempt
+ * retries the refresh; an offline gap must never log anyone out.
+ */
+async function refreshAccessToken(): Promise<RefreshOutcome> {
   if (refreshInflight) return refreshInflight;
   refreshInflight = (async () => {
     try {
       const refreshToken = await getRefreshToken();
-      if (!refreshToken) return null;
+      if (!refreshToken) return 'invalid';
       const res = await fetch(`${getApiBase()}/auth/refresh`, {
         method: 'POST',
         headers: {
@@ -53,16 +61,39 @@ async function refreshAccessToken(): Promise<string | null> {
         refreshToken?: string;
       } | null;
       const data = json?.data ?? json;
-      if (!res.ok || !data?.accessToken) return null;
+      if (res.status === 401 || res.status === 403) return 'invalid';
+      if (!res.ok || !data?.accessToken) return 'transient';
       await updateTokens(data.accessToken, data.refreshToken ?? refreshToken);
-      return data.accessToken;
+      return 'rotated';
     } catch {
-      return null;
+      return 'transient';
     } finally {
       refreshInflight = null;
     }
   })();
   return refreshInflight;
+}
+
+/**
+ * Review 2026-11-25 (HIGH): best-effort server-side revocation of the refresh
+ * token on sign-out. Fire-and-forget — a network failure must not block or
+ * fail the local sign-out; the token expires server-side anyway.
+ */
+export async function logoutRemote(): Promise<void> {
+  try {
+    const refreshToken = await getRefreshToken();
+    if (!refreshToken) return;
+    await fetch(`${getApiBase()}/auth/logout`, {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ refreshToken }),
+    });
+  } catch {
+    // Ignore — local sign-out proceeds regardless.
+  }
 }
 
 function errorMessage(json: unknown, status: number): string {
@@ -125,12 +156,15 @@ export async function apiRequest<T>(
   let { res, json } = await send(path, options, auth ? (token ?? null) : null);
 
   if (res.status === 401 && auth && options.token === undefined) {
-    const next = await refreshAccessToken();
-    if (next) {
+    const outcome = await refreshAccessToken();
+    if (outcome === 'rotated') {
+      const next = await getAccessToken();
       ({ res, json } = await send(path, options, next));
-    } else {
+    } else if (outcome === 'invalid') {
       await invalidateSession();
     }
+    // 'transient': keep the session — the original 401 propagates as ApiError
+    // and the next request retries the refresh.
   }
 
   if (!res.ok) {

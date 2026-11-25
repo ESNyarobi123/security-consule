@@ -18,7 +18,10 @@ export default function IncidentsScreen() {
   const { site } = useSiteDuty();
   const [rows, setRows] = useState<Incident[]>([]);
   const [filter, setFilter] = useState<Filter>('ALL');
-  const [note, setNote] = useState('');
+  // Review 2026-11-25 (HIGH): the note was ONE shared header field, so
+  // resolving case B wrote whatever text had been typed for case A into B's
+  // audit trail (resolution + closureApprovalNote). Now per incident.
+  const [notes, setNotes] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [acting, setActing] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -59,13 +62,13 @@ export default function IncidentsScreen() {
       if (kind === 'INVESTIGATING') {
         await updateStatus(item.id, { status: 'INVESTIGATING' });
       } else if (kind === 'RESOLVED') {
-        const resolution = note.trim();
+        const resolution = (notes[item.id] ?? '').trim();
         if (resolution.length < 8) {
           throw new Error('Enter a resolution of at least 8 characters');
         }
         await updateStatus(item.id, { status: 'RESOLVED', resolution });
       } else {
-        const resolution = note.trim();
+        const resolution = (notes[item.id] ?? '').trim();
         if (resolution.length < 8) {
           throw new Error('Enter a closure note of at least 8 characters');
         }
@@ -75,7 +78,7 @@ export default function IncidentsScreen() {
           closureApprovalNote: resolution,
         });
       }
-      setNote('');
+      setNotes((prev) => ({ ...prev, [item.id]: '' }));
       await load();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Status update failed');
@@ -111,14 +114,6 @@ export default function IncidentsScreen() {
             <Choice label="Investigating" icon="search-outline" active={filter === 'INVESTIGATING'} onPress={() => setFilter('INVESTIGATING')} />
             <Choice label="Resolved" icon="checkmark-outline" active={filter === 'RESOLVED'} onPress={() => setFilter('RESOLVED')} />
           </Choices>
-          <Field
-            icon="create-outline"
-            placeholder="Resolution or closure note (at least 8 characters)"
-            value={note}
-            onChangeText={setNote}
-            multiline
-            style={{ minHeight: 72, textAlignVertical: 'top' }}
-          />
           {busy && rows.length === 0 ? <ActivityIndicator color={colors.navy} /> : null}
         </View>
       }
@@ -148,6 +143,22 @@ export default function IncidentsScreen() {
             ) : null}
             {item.blockedReason ? (
               <Banner tone="warn" icon="lock-closed-outline" text={item.blockedReason} />
+            ) : null}
+            {next.includes('RESOLVED') || next.includes('CLOSED') ? (
+              <Field
+                icon="create-outline"
+                placeholder={
+                  next.includes('RESOLVED')
+                    ? 'Resolution for this case (at least 8 characters)'
+                    : 'Closure note for this case (at least 8 characters)'
+                }
+                value={notes[item.id] ?? ''}
+                onChangeText={(text) =>
+                  setNotes((prev) => ({ ...prev, [item.id]: text }))
+                }
+                multiline
+                style={{ minHeight: 72, textAlignVertical: 'top' }}
+              />
             ) : null}
             {next.includes('INVESTIGATING') ? (
               <Button

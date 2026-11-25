@@ -131,6 +131,22 @@ export class AttendanceService {
       if (!shift) throw new NotFoundException('Shift not found');
     }
 
+    // Review 2026-11-25 (HIGH): backstop against duplicate clock-ins. The app
+    // mints a new clientEventId per press, so the UNIQUE dedupe above cannot
+    // catch a re-press / reinstall while the guard is still on duty. One open
+    // attendance per guard+site (within a 16h window) is the invariant.
+    const open = await this.prisma.guardAttendance.findFirst({
+      where: {
+        organizationId: user.organizationId,
+        guardId: guard.id,
+        siteId: dto.siteId,
+        clockOutAt: null,
+        clockInAt: { gte: new Date(Date.now() - 16 * 60 * 60_000) },
+      },
+      orderBy: { clockInAt: 'desc' },
+    });
+    if (open) return this.toDto(open, true);
+
     const geofenceOk = this.verifyGeofence(
       dto.gps.latitude,
       dto.gps.longitude,
