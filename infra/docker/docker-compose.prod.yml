@@ -139,6 +139,8 @@ services:
       PSSMS_APP_PASSWORD: ${PSSMS_APP_PASSWORD:?set PSSMS_APP_PASSWORD in infra/docker/.env}
     command: >
       sh -c "
+        if [ -z \"$$JWT_SECRET\" ] || [ \"$$JWT_SECRET\" = \"change_me_long_random_string\" ] || [ \"$$JWT_SECRET\" = \"CHANGE_ME_64_char_random_hex\" ] || [ \"$${#JWT_SECRET}\" -lt 32 ]; then echo 'FATAL: JWT_SECRET must be strong (>=32 chars, not a known default). core-api refuses to boot without it; generate one with: openssl rand -hex 32' >&2; exit 1; fi &&
+        if [ -z \"$$INTEGRATION_SERVICE_TOKEN\" ] || [ \"$$INTEGRATION_SERVICE_TOKEN\" = \"CHANGE_ME_random_token\" ] || [ \"$$INTEGRATION_SERVICE_TOKEN\" = \"dev_integration_token\" ] || [ \"$${#INTEGRATION_SERVICE_TOKEN}\" -lt 16 ]; then echo 'FATAL: INTEGRATION_SERVICE_TOKEN must be strong (>=16 chars, not a known default). The internal surface (/api/v1/internal/*) rejects requests without it — background-worker and integration-gateway would 401.' >&2; exit 1; fi &&
         npx prisma db execute --file prisma/migrations/0000_schemas/migration.sql --schema prisma/schema.prisma &&
         npx prisma db push --schema prisma/schema.prisma --accept-data-loss &&
         npx prisma db execute --file prisma/migrations/0001_reporting_rls/migration.sql --schema prisma/schema.prisma &&
