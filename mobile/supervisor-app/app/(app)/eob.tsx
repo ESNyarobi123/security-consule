@@ -1,14 +1,5 @@
 import { useCallback, useState } from 'react';
-import {
-  ActivityIndicator,
-  FlatList,
-  Pressable,
-  RefreshControl,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { ActivityIndicator, FlatList, RefreshControl, Text, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { useAuth } from '@/hooks/useAuth';
 import { useOnline } from '@/hooks/useOnline';
@@ -20,6 +11,8 @@ import {
   listEob,
   type EobEntry,
 } from '@/services/eob';
+import { colors } from '@/ui/theme';
+import { Banner, Button, Card, Empty, Field, Section, StatusPill } from '@/ui/ui';
 
 export default function EobScreen() {
   const online = useOnline();
@@ -111,138 +104,104 @@ export default function EobScreen() {
   }
 
   return (
-    <View style={styles.root}>
-      {!online ? (
-        <Text style={styles.warn}>Offline — create / approve disabled.</Text>
-      ) : null}
-      <Text style={styles.hint}>
-        Site inspection = SUPERVISOR_COMMENT. Shift report = HANDOVER_NOTE.
-        Second officer must approve (recorder ≠ approver).
-      </Text>
-      <TextInput
-        style={styles.input}
-        placeholder="Inspection note (min 10)"
-        value={inspectNote}
-        onChangeText={setInspectNote}
-        multiline
-      />
-      <Pressable
-        style={[styles.btn, (!online || acting === 'inspect') && styles.disabled]}
-        disabled={!online || acting === 'inspect'}
-        onPress={() => void onInspect()}
-      >
-        <Text style={styles.btnText}>
-          {acting === 'inspect' ? '…' : 'Record inspection'}
-        </Text>
-      </Pressable>
-      <TextInput
-        style={styles.input}
-        placeholder="Shift handover / report (min 10)"
-        value={handoverNote}
-        onChangeText={setHandoverNote}
-        multiline
-      />
-      <Pressable
-        style={[styles.btn, (!online || acting === 'handover') && styles.disabled]}
-        disabled={!online || acting === 'handover'}
-        onPress={() => void onHandover()}
-      >
-        <Text style={styles.btnText}>
-          {acting === 'handover' ? '…' : 'Submit shift report'}
-        </Text>
-      </Pressable>
-      {error ? <Text style={styles.error}>{error}</Text> : null}
-      {busy && rows.length === 0 ? (
-        <ActivityIndicator color="#0f2744" style={{ marginTop: 24 }} />
-      ) : (
-        <FlatList
-          data={rows}
-          keyExtractor={(item) => item.id}
-          refreshControl={
-            <RefreshControl
-              refreshing={busy}
-              onRefresh={() => void load()}
-              tintColor="#0f2744"
-            />
-          }
-          ListEmptyComponent={
-            <Text style={styles.empty}>No occurrence book entries.</Text>
-          }
-          renderItem={({ item }) => {
-            const when = item.recordedAt || item.occurredAt || item.createdAt;
-            const pending = !item.approvedBy;
-            const selfRecorder = item.officerId && item.officerId === user?.id;
-            return (
-              <View style={styles.row}>
-                <Text style={styles.cat}>{item.category}</Text>
-                <Text style={styles.desc}>{item.description}</Text>
-                <Text style={styles.meta}>
-                  {item.officerName || item.officerId || 'Officer'}
-                  {pending ? ' · pending approval' : ` · ${item.approvedByName ?? 'approved'}`}
-                  {when ? ` · ${new Date(when).toLocaleString()}` : ''}
-                </Text>
-                {pending && !selfRecorder ? (
-                  <Pressable
-                    style={[
-                      styles.btn,
-                      (!online || acting === item.id) && styles.disabled,
-                    ]}
-                    disabled={!online || acting === item.id}
-                    onPress={() => void onApprove(item.id)}
-                  >
-                    <Text style={styles.btnText}>
-                      {acting === item.id ? '…' : 'Approve report'}
-                    </Text>
-                  </Pressable>
-                ) : null}
-              </View>
-            );
-          }}
-        />
-      )}
-    </View>
+    <FlatList
+      style={{ flex: 1, backgroundColor: colors.canvas }}
+      contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 28 }}
+      data={rows}
+      keyExtractor={(item) => item.id}
+      keyboardShouldPersistTaps="handled"
+      refreshControl={
+        <RefreshControl refreshing={busy} onRefresh={() => void load()} tintColor={colors.navy} />
+      }
+      ListHeaderComponent={
+        <View style={{ gap: 12 }}>
+          <Banner
+            icon="book-outline"
+            text="An inspection is a supervisor comment. A shift report is a handover note. The officer who wrote it cannot approve it."
+          />
+          {!online ? (
+            <Banner tone="warn" icon="cloud-offline-outline" text="Offline — writing and approval are closed." />
+          ) : null}
+          {error ? <Banner tone="error" icon="alert-circle" text={error} /> : null}
+          <Section title="Site inspection" icon="search-outline" />
+          <Field
+            icon="create-outline"
+            placeholder="What you found (at least 10 characters)"
+            value={inspectNote}
+            onChangeText={setInspectNote}
+            multiline
+            style={{ minHeight: 72, textAlignVertical: 'top' }}
+          />
+          <Button
+            label="Record inspection"
+            icon="checkmark-outline"
+            disabled={!online}
+            busy={acting === 'inspect'}
+            onPress={() => void onInspect()}
+          />
+          <Section title="Shift report" icon="swap-horizontal-outline" />
+          <Field
+            icon="document-text-outline"
+            placeholder="Handover for the next shift (at least 10 characters)"
+            value={handoverNote}
+            onChangeText={setHandoverNote}
+            multiline
+            style={{ minHeight: 72, textAlignVertical: 'top' }}
+          />
+          <Button
+            label="Submit shift report"
+            icon="send-outline"
+            tone="navy"
+            disabled={!online}
+            busy={acting === 'handover'}
+            onPress={() => void onHandover()}
+          />
+          <Section title="Recent entries" icon="list-outline" />
+          {busy && rows.length === 0 ? <ActivityIndicator color={colors.navy} /> : null}
+        </View>
+      }
+      ListEmptyComponent={
+        busy ? null : (
+          <Card>
+            <Empty icon="book-outline" title="No entries for this site" />
+          </Card>
+        )
+      }
+      renderItem={({ item }) => {
+        const when = item.recordedAt || item.occurredAt || item.createdAt;
+        const pending = !item.approvedBy;
+        const selfRecorder = Boolean(item.officerId && item.officerId === user?.id);
+        return (
+          <Card>
+            <StatusPill value={pending ? 'Pending approval' : 'Approved'} />
+            <Text style={{ color: colors.accentInk, fontSize: 12, fontWeight: '700' }}>
+              {item.category.split('_').join(' ')}
+            </Text>
+            <Text style={{ color: colors.ink, fontSize: 15, lineHeight: 21 }}>
+              {item.description}
+            </Text>
+            <Text style={{ color: colors.muted, fontSize: 12 }}>
+              {item.officerName || 'Officer'}
+              {pending ? '' : ` · ${item.approvedByName ?? 'approved'}`}
+              {when ? ` · ${new Date(when).toLocaleString()}` : ''}
+            </Text>
+            {pending && !selfRecorder ? (
+              <Button
+                label="Approve report"
+                icon="checkmark-done-outline"
+                disabled={!online}
+                busy={acting === item.id}
+                onPress={() => void onApprove(item.id)}
+              />
+            ) : null}
+            {pending && selfRecorder ? (
+              <Text style={{ color: colors.muted, fontSize: 12 }}>
+                Waiting for another officer to approve this.
+              </Text>
+            ) : null}
+          </Card>
+        );
+      }}
+    />
   );
 }
-
-const styles = StyleSheet.create({
-  root: { flex: 1, padding: 16 },
-  hint: { color: '#667788', fontSize: 12, marginBottom: 8 },
-  warn: { color: '#8a5a00', marginBottom: 8 },
-  error: { color: '#b3261e', marginVertical: 8 },
-  empty: { color: '#667788', marginTop: 24, textAlign: 'center' },
-  input: {
-    borderWidth: 1,
-    borderColor: '#c5d0dc',
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    minHeight: 56,
-    marginBottom: 8,
-    backgroundColor: '#fff',
-    textAlignVertical: 'top',
-  },
-  row: {
-    borderBottomWidth: 1,
-    borderBottomColor: '#d9e2ec',
-    paddingVertical: 12,
-    gap: 4,
-  },
-  cat: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#667788',
-    textTransform: 'uppercase',
-  },
-  desc: { color: '#1a2b3c', fontSize: 14 },
-  meta: { color: '#8899aa', fontSize: 12 },
-  btn: {
-    alignSelf: 'flex-start',
-    marginBottom: 10,
-    backgroundColor: '#0f2744',
-    borderRadius: 6,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-  },
-  btnText: { color: '#fff', fontWeight: '700', fontSize: 13 },
-  disabled: { opacity: 0.45 },
-});

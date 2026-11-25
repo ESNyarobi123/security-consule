@@ -16,10 +16,14 @@ export const FALLBACK_GPS = {
 /** @deprecated Use FALLBACK_GPS — kept for e2e / older imports. */
 export const DEMO_GPS = FALLBACK_GPS;
 
-export const DEFAULT_LOGIN = {
-  email: 'guard1@highlink.co.tz',
-  password: 'ChangeMe123!',
-} as const;
+/**
+ * Dev-only login prefill for seeded demo users. Release builds ship EMPTY
+ * fields: Metro folds `__DEV__` to false and dead-code-eliminates the
+ * literals, so no credential reaches the shipped bundle.
+ */
+export const DEFAULT_LOGIN = __DEV__
+  ? ({ email: 'guard1@highlink.co.tz', password: 'ChangeMe123!' } as const)
+  : ({ email: '', password: '' } as const);
 
 export const SITE_CACHE_KEY = 'pssms.guard.site.SITE-WAREHOUSE-A';
 
@@ -37,5 +41,5 @@ export const GPS_DISCLAIMER =
 export function getApiBase(): string {
   const base = process.env.EXPO_PUBLIC_API_BASE;
   if (base && base.length > 0) return base.replace(/\/$/, '');
-  return 'http://localhost:4001/api/v1';
+  return 'https://api.hisgc.co.tz/api/v1';
 }

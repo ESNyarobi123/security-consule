@@ -11,7 +11,9 @@
 --  * `current_setting(..., true)` => missing GUC returns NULL => zero rows
 --    (fail-closed), never an error.
 
--- 1) Application role (non-owner). Dev password; override in production.
+-- 1) Application role (non-owner). PLACEHOLDER password only — the db-migrate
+--    preflight (docker-compose.prod.yml) ALTER ROLEs this role to the real
+--    $PSSMS_APP_PASSWORD on every deploy and refuses missing/default/short values.
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'pssms_app') THEN

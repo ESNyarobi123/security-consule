@@ -1,13 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
-import {
-  ActivityIndicator,
-  FlatList,
-  Pressable,
-  RefreshControl,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { ActivityIndicator, FlatList, Pressable, RefreshControl, Text, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { useOnline } from '@/hooks/useOnline';
 import { useSiteDuty } from '@/hooks/useSiteDuty';
@@ -20,11 +12,10 @@ import {
   type Shift,
   type ShiftAssignment,
 } from '@/services/operations';
+import { colors } from '@/ui/theme';
+import { Banner, Button, Card, Empty, Section, StatusPill } from '@/ui/ui';
 
-type Row = {
-  shift: Shift;
-  assignment: ShiftAssignment;
-};
+type Row = { shift: Shift; assignment: ShiftAssignment };
 
 export default function ShiftsScreen() {
   const online = useOnline();
@@ -109,147 +100,103 @@ export default function ShiftsScreen() {
   }
 
   return (
-    <View style={styles.root}>
-      {!online ? (
-        <Text style={styles.warn}>Offline — confirm / replace disabled.</Text>
-      ) : null}
-      <Text style={styles.hint}>
-        Confirm the assigned guard is on post. Replace from other ACTIVE
-        deployments at this site. Assigned guard cannot confirm or replace
-        themselves.
-      </Text>
-      {error ? <Text style={styles.error}>{error}</Text> : null}
-      {busy && rows.length === 0 ? (
-        <ActivityIndicator color="#0f2744" style={{ marginTop: 24 }} />
-      ) : (
-        <FlatList
-          data={rows}
-          keyExtractor={(item) => item.assignment.id}
-          refreshControl={
-            <RefreshControl
-              refreshing={busy}
-              onRefresh={() => void load()}
-              tintColor="#0f2744"
-            />
-          }
-          ListEmptyComponent={
-            <Text style={styles.empty}>No shift assignments at this site.</Text>
-          }
-          renderItem={({ item }) => {
-            const a = item.assignment;
-            const label =
-              names[a.guardId] || a.employeeNumber || a.guardId.slice(0, 8);
-            const active = a.status === 'ASSIGNED' || a.status === 'CONFIRMED';
-            const others = replacements.filter((id) => id !== a.guardId);
-            return (
-              <View style={styles.row}>
-                <Text style={styles.cat}>{item.shift.name}</Text>
-                <Text style={styles.name}>{label}</Text>
-                <Text style={styles.meta}>
-                  {a.status} · {new Date(item.shift.startAt).toLocaleString()}
-                </Text>
-                {active ? (
-                  <View style={styles.actions}>
-                    {a.status === 'ASSIGNED' ? (
-                      <Pressable
-                        style={[
-                          styles.btn,
-                          (!online || acting === `c-${a.id}`) && styles.disabled,
-                        ]}
-                        disabled={!online || acting === `c-${a.id}`}
-                        onPress={() => void onConfirm(item.shift.id, a.id)}
-                      >
-                        <Text style={styles.btnText}>
-                          {acting === `c-${a.id}` ? '…' : 'Confirm'}
-                        </Text>
-                      </Pressable>
-                    ) : null}
-                    <Pressable
-                      style={[
-                        styles.btnGhost,
-                        (!online || acting === `r-${a.id}`) && styles.disabled,
-                      ]}
-                      disabled={!online || acting === `r-${a.id}`}
-                      onPress={() =>
-                        setPickFor(pickFor === a.id ? null : a.id)
-                      }
-                    >
-                      <Text style={styles.btnGhostText}>Replace</Text>
-                    </Pressable>
-                  </View>
-                ) : null}
-                {pickFor === a.id
-                  ? others.map((gid) => (
-                      <Pressable
-                        key={gid}
-                        style={styles.pick}
-                        onPress={() =>
-                          void onReplace(item.shift.id, a.id, gid)
-                        }
-                      >
-                        <Text style={styles.pickText}>
-                          Use {names[gid] ?? gid.slice(0, 8)}
-                        </Text>
-                      </Pressable>
-                    ))
-                  : null}
-                {pickFor === a.id && others.length === 0 ? (
-                  <Text style={styles.meta}>
-                    No other ACTIVE deployments at this site.
-                  </Text>
-                ) : null}
-              </View>
-            );
-          }}
-        />
-      )}
-    </View>
+    <FlatList
+      style={{ flex: 1, backgroundColor: colors.canvas }}
+      contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 28 }}
+      data={rows}
+      keyExtractor={(item) => item.assignment.id}
+      refreshControl={
+        <RefreshControl refreshing={busy} onRefresh={() => void load()} tintColor={colors.navy} />
+      }
+      ListHeaderComponent={
+        <View style={{ gap: 12 }}>
+          <Banner
+            icon="swap-horizontal-outline"
+            text="Confirm the assigned guard is on post, or replace them with another guard already deployed at this site. A guard cannot confirm or replace themselves."
+          />
+          {!online ? (
+            <Banner tone="warn" icon="cloud-offline-outline" text="Offline — confirm and replace are closed." />
+          ) : null}
+          {error ? <Banner tone="error" icon="alert-circle" text={error} /> : null}
+          <Section title="Today's assignments" icon="calendar-outline" />
+          {busy && rows.length === 0 ? <ActivityIndicator color={colors.navy} /> : null}
+        </View>
+      }
+      ListEmptyComponent={
+        busy ? null : (
+          <Card>
+            <Empty icon="calendar-outline" title="No assignments at this site" />
+          </Card>
+        )
+      }
+      renderItem={({ item }) => {
+        const assignment = item.assignment;
+        const label =
+          names[assignment.guardId] ||
+          assignment.employeeNumber ||
+          assignment.guardId.slice(0, 8);
+        const active =
+          assignment.status === 'ASSIGNED' || assignment.status === 'CONFIRMED';
+        const others = replacements.filter((id) => id !== assignment.guardId);
+        return (
+          <Card>
+            <Text style={{ color: colors.accentInk, fontSize: 12, fontWeight: '700' }}>
+              {item.shift.name}
+            </Text>
+            <Text style={{ color: colors.ink, fontSize: 16, fontWeight: '700' }}>{label}</Text>
+            <StatusPill value={assignment.status} />
+            <Text style={{ color: colors.muted, fontSize: 13 }}>
+              {new Date(item.shift.startAt).toLocaleString()}
+            </Text>
+            {active && assignment.status === 'ASSIGNED' ? (
+              <Button
+                label="Confirm on post"
+                icon="checkmark-outline"
+                disabled={!online}
+                busy={acting === `c-${assignment.id}`}
+                onPress={() => void onConfirm(item.shift.id, assignment.id)}
+              />
+            ) : null}
+            {active ? (
+              <Button
+                label={pickFor === assignment.id ? 'Hide replacements' : 'Replace'}
+                icon="swap-horizontal-outline"
+                tone="ghost"
+                disabled={!online}
+                busy={acting === `r-${assignment.id}`}
+                onPress={() =>
+                  setPickFor(pickFor === assignment.id ? null : assignment.id)
+                }
+              />
+            ) : null}
+            {pickFor === assignment.id && others.length === 0 ? (
+              <Text style={{ color: colors.muted, fontSize: 13 }}>
+                No other active deployment at this site.
+              </Text>
+            ) : null}
+            {pickFor === assignment.id
+              ? others.map((guardId) => (
+                  <Pressable
+                    key={guardId}
+                    onPress={() =>
+                      void onReplace(item.shift.id, assignment.id, guardId)
+                    }
+                    style={{
+                      borderRadius: 14,
+                      backgroundColor: '#E7F6F1',
+                      paddingHorizontal: 14,
+                      paddingVertical: 12,
+                    }}
+                  >
+                    <Text style={{ color: colors.accentInk, fontWeight: '700' }}>
+                      Use {names[guardId] ?? guardId.slice(0, 8)}
+                    </Text>
+                  </Pressable>
+                ))
+              : null}
+          </Card>
+        );
+      }}
+    />
   );
 }
-
-const styles = StyleSheet.create({
-  root: { flex: 1, padding: 16 },
-  hint: { color: '#667788', fontSize: 12, marginBottom: 8 },
-  warn: { color: '#8a5a00', marginBottom: 8 },
-  error: { color: '#b3261e', marginBottom: 8 },
-  empty: { color: '#667788', marginTop: 24, textAlign: 'center' },
-  row: {
-    borderBottomWidth: 1,
-    borderBottomColor: '#d9e2ec',
-    paddingVertical: 12,
-    gap: 4,
-  },
-  cat: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#667788',
-    textTransform: 'uppercase',
-  },
-  name: { fontWeight: '700', color: '#0f2744', fontSize: 16 },
-  meta: { color: '#556677', fontSize: 13 },
-  actions: { flexDirection: 'row', gap: 8, marginTop: 6 },
-  btn: {
-    backgroundColor: '#0f2744',
-    borderRadius: 6,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-  },
-  btnText: { color: '#fff', fontWeight: '700', fontSize: 13 },
-  btnGhost: {
-    borderWidth: 1,
-    borderColor: '#0f2744',
-    borderRadius: 6,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-  },
-  btnGhostText: { color: '#0f2744', fontWeight: '700', fontSize: 13 },
-  pick: {
-    marginTop: 6,
-    backgroundColor: '#e8eef5',
-    borderRadius: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-  },
-  pickText: { color: '#0f2744', fontWeight: '600' },
-  disabled: { opacity: 0.45 },
-});

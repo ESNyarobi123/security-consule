@@ -1,13 +1,5 @@
 import { useCallback, useState } from 'react';
-import {
-  ActivityIndicator,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { Text } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { useOnline } from '@/hooks/useOnline';
 import {
@@ -17,6 +9,18 @@ import {
   type IncidentSeverity,
 } from '@/services/field';
 import { formatGpsLabel } from '@/services/location';
+import { flushOutbox, outcomeCopy } from '@/services/sync';
+import { colors } from '@/ui/theme';
+import {
+  Section,
+  Card,
+  Banner,
+  Button,
+  Choice,
+  Choices,
+  Field,
+  Screen,
+} from '@/ui/ui';
 
 const SEVERITIES: IncidentSeverity[] = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'];
 
@@ -24,6 +28,8 @@ export default function IncidentScreen() {
   const online = useOnline();
   const [categories, setCategories] = useState<IncidentCategoryOption[]>([]);
   const [category, setCategory] = useState('SECURITY_BREACH');
+  const [choosing, setChoosing] = useState(false);
+  const [query, setQuery] = useState('');
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [severity, setSeverity] = useState<IncidentSeverity>('MEDIUM');
@@ -37,7 +43,11 @@ export default function IncidentScreen() {
       void listIncidentCategories()
         .then((rows) => {
           setCategories(rows);
-          setCategory((c) => c || rows[0]?.value || 'SECURITY_BREACH');
+          setCategory((current) =>
+            rows.some((r) => r.value === current)
+              ? current
+              : (rows[0]?.value ?? current),
+          );
         })
         .catch(() => undefined);
     }, [online]),
@@ -48,17 +58,24 @@ export default function IncidentScreen() {
     setError(null);
     setMessage(null);
     try {
-      const { row, gps } = await enqueueIncidentReport({
+      const { gps } = await enqueueIncidentReport({
         category,
         title,
         description,
         severity,
       });
-      setMessage(
-        `Queued incident ${row.clientEventId.slice(0, 8)}… · ${formatGpsLabel(gps)} — sync from Outbox.`,
+      const copy = outcomeCopy(
+        'Incident sent to the office.',
+        'Incident saved on this phone. Send it from More → Sync.',
+        formatGpsLabel(gps),
+        await flushOutbox(),
       );
-      setTitle('');
-      setDescription('');
+      setMessage(copy.message);
+      setError(copy.error);
+      if (!copy.error) {
+        setTitle('');
+        setDescription('');
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Incident failed');
     } finally {
@@ -66,119 +83,109 @@ export default function IncidentScreen() {
     }
   }
 
+  const options = categories.length
+    ? categories
+    : [{ value: category, label: category }];
+
   return (
-    <ScrollView contentContainerStyle={styles.root}>
-      <Text style={styles.hint}>
-        Report a site incident to supervisors. You cannot close your own case.
-        Camera evidence stays deferred — GPS is attached for audit.
-      </Text>
-      {message ? <Text style={styles.ok}>{message}</Text> : null}
-      {error ? <Text style={styles.error}>{error}</Text> : null}
-
-      <Text style={styles.label}>Category</Text>
-      <ScrollView horizontal style={styles.chips}>
-        {(categories.length ? categories : [{ value: category, label: category }]).map(
-          (c) => (
-            <Pressable
-              key={c.value}
-              style={[styles.chip, category === c.value && styles.chipOn]}
-              onPress={() => setCategory(c.value)}
-            >
-              <Text
-                style={[
-                  styles.chipText,
-                  category === c.value && styles.chipTextOn,
-                ]}
-              >
-                {c.label}
-              </Text>
-            </Pressable>
-          ),
-        )}
-      </ScrollView>
-
-      <Text style={styles.label}>Severity</Text>
-      <View style={styles.row}>
-        {SEVERITIES.map((s) => (
-          <Pressable
-            key={s}
-            style={[styles.chip, severity === s && styles.chipOn]}
-            onPress={() => setSeverity(s)}
-          >
-            <Text
-              style={[styles.chipText, severity === s && styles.chipTextOn]}
-            >
-              {s}
-            </Text>
-          </Pressable>
-        ))}
-      </View>
-
-      <TextInput
-        style={styles.input}
-        placeholder="Short title"
-        value={title}
-        onChangeText={setTitle}
+    <Screen>
+      <Banner
+        icon="document-text-outline"
+        text="Tell your supervisor what happened. You cannot close your own case. Location is attached for the record."
       />
-      <TextInput
-        style={[styles.input, styles.area]}
-        placeholder="What happened (min 10 characters)"
-        value={description}
-        onChangeText={setDescription}
-        multiline
-      />
+      {message ? (
+        <Banner tone="ok" icon="checkmark-circle" text={message} />
+      ) : null}
+      {error ? <Banner tone="error" icon="alert-circle" text={error} /> : null}
 
-      <Pressable
-        style={[styles.primary, busy && styles.disabled]}
+      <Card>
+        <Section title="Report classification" icon="options-outline" />
+        <Text style={label}>Category</Text>
+        <Button
+          label={options.find((o) => o.value === category)?.label ?? category}
+          icon={choosing ? 'chevron-up' : 'chevron-down'}
+          tone="ghost"
+          onPress={() => {
+            setChoosing(!choosing);
+            setQuery('');
+          }}
+        />
+        {choosing ? (
+          <>
+            <Field
+              icon="search-outline"
+              placeholder="Find a category"
+              value={query}
+              onChangeText={setQuery}
+            />
+            {!options.some((o) =>
+              o.label.toLowerCase().includes(query.trim().toLowerCase()),
+            ) ? (
+              <Text>No matching categories</Text>
+            ) : null}
+            <Choices>
+              {options
+                .filter((o) =>
+                  o.label.toLowerCase().includes(query.trim().toLowerCase()),
+                )
+                .map((item) => (
+                  <Choice
+                    key={item.value}
+                    label={item.label}
+                    active={category === item.value}
+                    onPress={() => {
+                      setCategory(item.value);
+                      setChoosing(false);
+                    }}
+                  />
+                ))}
+            </Choices>
+          </>
+        ) : null}
+
+        <Text style={label}>Severity</Text>
+        <Choices>
+          {SEVERITIES.map((level) => (
+            <Choice
+              key={level}
+              label={level}
+              active={severity === level}
+              onPress={() => setSeverity(level)}
+            />
+          ))}
+        </Choices>
+      </Card>
+
+      <Card>
+        <Section title="Incident details" icon="document-text-outline" />
+        <Field
+          icon="pencil-outline"
+          placeholder="Short title"
+          value={title}
+          onChangeText={setTitle}
+        />
+        <Field
+          icon="reader-outline"
+          placeholder="What happened (at least 10 characters)"
+          value={description}
+          onChangeText={setDescription}
+          multiline
+          style={{ minHeight: 96, textAlignVertical: 'top' }}
+        />
+      </Card>
+
+      <Button
+        label="Save incident"
+        icon="paper-plane-outline"
+        busy={busy}
         onPress={() => void onQueue()}
-        disabled={busy}
-      >
-        {busy ? (
-          <ActivityIndicator color="#fff" />
-        ) : (
-          <Text style={styles.primaryText}>Queue incident</Text>
-        )}
-      </Pressable>
-    </ScrollView>
+      />
+    </Screen>
   );
 }
 
-const styles = StyleSheet.create({
-  root: { padding: 20, gap: 10 },
-  hint: { color: '#556677', fontSize: 13, lineHeight: 18 },
-  ok: { color: '#1b6b3a' },
-  error: { color: '#b3261e' },
-  label: { color: '#667788', fontSize: 12, textTransform: 'uppercase' },
-  chips: { flexGrow: 0 },
-  row: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  chip: {
-    borderWidth: 1,
-    borderColor: '#0f2744',
-    borderRadius: 16,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    marginRight: 6,
-    marginBottom: 6,
-  },
-  chipOn: { backgroundColor: '#0f2744' },
-  chipText: { color: '#0f2744', fontSize: 12, fontWeight: '600' },
-  chipTextOn: { color: '#fff' },
-  input: {
-    backgroundColor: '#fff',
-    borderWidth: 1,
-    borderColor: '#d9e2ec',
-    borderRadius: 8,
-    padding: 12,
-    color: '#0f2744',
-  },
-  area: { minHeight: 90, textAlignVertical: 'top' },
-  primary: {
-    backgroundColor: '#0f2744',
-    borderRadius: 8,
-    paddingVertical: 14,
-    alignItems: 'center',
-    marginTop: 8,
-  },
-  primaryText: { color: '#fff', fontWeight: '700' },
-  disabled: { opacity: 0.7 },
-});
+const label = {
+  color: colors.ink,
+  fontSize: 13,
+  fontWeight: '700' as const,
+};

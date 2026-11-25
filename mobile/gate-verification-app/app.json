@@ -5,11 +5,13 @@
     "version": "0.1.0",
     "orientation": "portrait",
     "scheme": "pssms-gate",
+    "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "newArchEnabled": true,
     "splash": {
+      "image": "./assets/splash.png",
       "resizeMode": "contain",
-      "backgroundColor": "#0f2744"
+      "backgroundColor": "#0B1F3A"
     },
     "ios": {
       "supportsTablet": false,
@@ -17,9 +19,11 @@
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#0f2744"
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#0B1F3A"
       },
-      "package": "tz.co.highlink.gate"
+      "package": "tz.co.highlink.gate",
+      "permissions": ["INTERNET", "ACCESS_NETWORK_STATE"]
     },
     "plugins": [
       "expo-router",

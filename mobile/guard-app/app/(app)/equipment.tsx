@@ -1,19 +1,24 @@
 import { useCallback, useState } from 'react';
-import {
-  ActivityIndicator,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { Alert, Text } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { useOnline } from '@/hooks/useOnline';
 import {
   confirmMyEquipment,
   listMyEquipment,
+  requestEquipmentReturn,
   type EssEquipment,
 } from '@/services/field';
+import { colors } from '@/ui/theme';
+import {
+  Choice,
+  Choices,
+  Banner,
+  Button,
+  Card,
+  Empty,
+  IconBadge,
+  Screen,
+} from '@/ui/ui';
 
 export default function EquipmentScreen() {
   const online = useOnline();
@@ -21,12 +26,22 @@ export default function EquipmentScreen() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [filter, setFilter] = useState('All');
+  const [loading, setLoading] = useState(true);
+  const stateOf = (r: EssEquipment) =>
+    r.status === 'RETURN_REQUESTED' || r.returnRequestedAt
+      ? 'Returning'
+      : r.confirmedAt
+        ? 'Confirmed'
+        : 'To confirm';
+  const visible = rows.filter((r) => filter === 'All' || stateOf(r) === filter);
   const [missing, setMissing] = useState(false);
 
   const load = useCallback(async () => {
     if (!online) return;
     setError(null);
     setMissing(false);
+    setLoading(true);
     try {
       setRows(await listMyEquipment());
     } catch (e) {
@@ -35,8 +50,11 @@ export default function EquipmentScreen() {
         setMissing(true);
         setRows([]);
       } else {
+        setRows([]);
         setError(text);
       }
+    } finally {
+      setLoading(false);
     }
   }, [online]);
 
@@ -46,13 +64,18 @@ export default function EquipmentScreen() {
     }, [load]),
   );
 
-  async function onConfirm(id: string) {
+  async function onConfirm(id: string, returning = false) {
     setBusyId(id);
     setError(null);
     setMessage(null);
     try {
-      await confirmMyEquipment(id);
-      setMessage('Kit confirmed for this assignment.');
+      if (returning) await requestEquipmentReturn(id);
+      else await confirmMyEquipment(id);
+      setMessage(
+        returning
+          ? 'Return requested. The storekeeper will confirm receipt.'
+          : 'Kit confirmed for this assignment.',
+      );
       await load();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Confirm failed');
@@ -62,73 +85,101 @@ export default function EquipmentScreen() {
   }
 
   return (
-    <ScrollView contentContainerStyle={styles.root}>
-      <Text style={styles.hint}>
-        Confirm equipment issued to you for this duty. Returns still go through
-        storekeeper confirmation — creator ≠ confirmer.
-      </Text>
+    <Screen>
+      <Banner
+        icon="radio-outline"
+        text="Confirm equipment when you receive it. The storekeeper signs off on returns."
+      />
       {!online ? (
-        <Text style={styles.hint}>Online required to load kit.</Text>
+        <Banner
+          tone="warn"
+          icon="cloud-offline-outline"
+          text="Connect to the network to load your kit."
+        />
       ) : null}
-      {message ? <Text style={styles.ok}>{message}</Text> : null}
-      {error ? <Text style={styles.error}>{error}</Text> : null}
+      {message ? (
+        <Banner tone="ok" icon="checkmark-circle" text={message} />
+      ) : null}
+      {error ? <Banner tone="error" icon="alert-circle" text={error} /> : null}
       {missing ? (
-        <Text style={styles.error}>
-          Ask HR to link your employee profile before kit confirm.
-        </Text>
+        <Banner
+          tone="error"
+          icon="person-outline"
+          text="Ask HR to link your employee profile before you can confirm kit."
+        />
       ) : null}
-      {rows.length === 0 && !missing && online ? (
-        <Text style={styles.hint}>No assigned equipment.</Text>
+      <Choices>
+        {['All', 'To confirm', 'Confirmed', 'Returning'].map((s) => (
+          <Choice
+            key={s}
+            active={filter === s}
+            label={s}
+            onPress={() => setFilter(s)}
+          />
+        ))}
+      </Choices>
+      {loading && online ? <Text>Loading kit…</Text> : null}
+      {visible.length === 0 && !missing && !error && !loading && online ? (
+        <Empty
+          icon="cube-outline"
+          title={rows.length ? 'No matching kit' : 'No kit assigned'}
+          body={
+            rows.length
+              ? 'Choose another status to see your kit.'
+              : 'Equipment issued by the store appears here.'
+          }
+        />
       ) : null}
-      {rows.map((r) => (
-        <View key={r.assignmentId} style={styles.card}>
-          <Text style={styles.name}>{r.name}</Text>
-          <Text style={styles.meta}>
-            {r.assetTag}
-            {r.category ? ` · ${r.category}` : ''} · {r.status ?? 'ASSIGNED'}
+      {visible.map((item) => (
+        <Card key={item.assignmentId}>
+          <IconBadge name="radio-outline" />
+          <Text style={{ color: colors.ink, fontSize: 17, fontWeight: '700' }}>
+            {item.name}
           </Text>
-          {r.confirmedAt ? (
-            <Text style={styles.ok}>Confirmed</Text>
+          <Text style={{ color: colors.muted, fontSize: 13 }}>
+            {item.assetTag}
+            {item.category ? ` · ${item.category}` : ''}
+          </Text>
+          {stateOf(item) === 'Returning' ? (
+            <Banner
+              tone="warn"
+              icon="time-outline"
+              text="Return requested · awaiting storekeeper"
+            />
+          ) : item.confirmedAt ? (
+            <Banner
+              tone="ok"
+              icon="checkmark-circle"
+              text="You confirmed this item."
+            />
           ) : (
-            <Pressable
-              style={styles.btn}
-              disabled={busyId === r.assignmentId}
-              onPress={() => void onConfirm(r.assignmentId)}
-            >
-              {busyId === r.assignmentId ? (
-                <ActivityIndicator color="#fff" />
-              ) : (
-                <Text style={styles.btnText}>Confirm I have this</Text>
-              )}
-            </Pressable>
+            <Button
+              label="I have this"
+              icon="checkmark-outline"
+              busy={busyId === item.assignmentId}
+              disabled={!online || busyId !== null}
+              onPress={() => void onConfirm(item.assignmentId)}
+            />
           )}
-        </View>
+          {stateOf(item) !== 'Returning' ? (
+            <Button
+              label="Request return"
+              icon="return-up-back-outline"
+              tone="ghost"
+              disabled={!online || busyId !== null}
+              onPress={() =>
+                Alert.alert('Request return?', item.name, [
+                  { text: 'Cancel', style: 'cancel' },
+                  {
+                    text: 'Request return',
+                    onPress: () => void onConfirm(item.assignmentId, true),
+                  },
+                ])
+              }
+            />
+          ) : null}
+        </Card>
       ))}
-    </ScrollView>
+    </Screen>
   );
 }
-
-const styles = StyleSheet.create({
-  root: { padding: 20, gap: 12 },
-  hint: { color: '#556677', fontSize: 13, lineHeight: 18 },
-  ok: { color: '#1b6b3a' },
-  error: { color: '#b3261e' },
-  card: {
-    backgroundColor: '#fff',
-    borderRadius: 10,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: '#d9e2ec',
-    gap: 6,
-  },
-  name: { fontWeight: '700', color: '#0f2744', fontSize: 16 },
-  meta: { color: '#556677', fontSize: 13 },
-  btn: {
-    backgroundColor: '#0f2744',
-    borderRadius: 8,
-    paddingVertical: 10,
-    alignItems: 'center',
-    marginTop: 4,
-  },
-  btnText: { color: '#fff', fontWeight: '700' },
-});

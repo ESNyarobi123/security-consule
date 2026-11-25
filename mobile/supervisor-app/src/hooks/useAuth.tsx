@@ -10,6 +10,7 @@ import {
 import {
   getAccessToken,
   getStoredUser,
+  onSessionInvalid,
   type SupervisorUser,
 } from '@/services/auth-store';
 import {
@@ -52,6 +53,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setReady(true);
     })();
   }, [refreshSession]);
+
+  useEffect(() => {
+    return onSessionInvalid(() => {
+      setToken(null);
+      setUser(null);
+    });
+  }, []);
 
   const login = useCallback(async (email: string, password: string) => {
     const u = await loginApi(email, password);

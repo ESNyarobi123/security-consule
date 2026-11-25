@@ -1,17 +1,10 @@
 import { useCallback, useState } from 'react';
-import {
-  ActivityIndicator,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { Link, useFocusEffect } from 'expo-router';
-import {
-  DEVICE_TIME_DISCLAIMER,
-  GPS_DISCLAIMER,
-} from '@/constants/config';
+import { EmployeeOverview } from '@/ui/employee-overview';
+import { Section, Button, Card, IconBadge, Screen } from '@/ui/ui';
+import { colors } from '@/ui/theme';
 import { useAuth } from '@/hooks/useAuth';
 import { useOnline } from '@/hooks/useOnline';
 import { countPending } from '@/offline/outbox';
@@ -19,7 +12,8 @@ import { enqueueDemoClockIn, formatGpsLabel } from '@/services/clock-in';
 import { enqueueDemoClockOut } from '@/services/clock-out';
 import { getMyDuty, type GuardDuty } from '@/services/duty';
 import { getOpenAttendanceId } from '@/services/duty-state';
-import { getFieldGps, type FieldGps } from '@/services/location';
+import { type FieldGps } from '@/services/location';
+import { flushOutbox, outcomeCopy } from '@/services/sync';
 
 function formatShift(duty: GuardDuty | null): string {
   if (!duty?.shift) return 'No shift assigned';
@@ -40,33 +34,34 @@ function formatShift(duty: GuardDuty | null): string {
 }
 
 export default function HomeScreen() {
-  const { user, logout } = useAuth();
+  const { user } = useAuth();
   const online = useOnline();
-  const [pending, setPending] = useState(0);
+  const [pending, setPending] = useState<number | null>(null);
   const [duty, setDuty] = useState<GuardDuty | null>(null);
   const [openAttendanceId, setOpenAttendanceIdState] = useState<string | null>(
     null,
   );
+  const [attendanceReady, setAttendanceReady] = useState(false);
   const [lastGps, setLastGps] = useState<FieldGps | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
-    try {
-      const [c, d, openId, gps] = await Promise.all([
-        countPending(),
-        getMyDuty(true).catch(() => null),
-        getOpenAttendanceId(),
-        getFieldGps({ allowFallback: true }).catch(() => null),
-      ]);
-      setPending(c);
-      setDuty(d);
-      setOpenAttendanceIdState(openId);
-      if (gps) setLastGps(gps);
-    } catch {
-      /* ignore offline duty resolve */
-    }
+    await Promise.all([
+      countPending()
+        .then(setPending)
+        .catch(() => setPending(null)),
+      getOpenAttendanceId()
+        .then((id) => {
+          setOpenAttendanceIdState(id);
+          setAttendanceReady(true);
+        })
+        .catch(() => setAttendanceReady(false)),
+      getMyDuty(true)
+        .then(setDuty)
+        .catch(() => setDuty(null)),
+    ]);
   }, []);
 
   useFocusEffect(
@@ -80,11 +75,16 @@ export default function HomeScreen() {
     setError(null);
     setMessage(null);
     try {
-      const { row, gps } = await enqueueDemoClockIn();
+      const { gps } = await enqueueDemoClockIn();
       setLastGps(gps);
-      setMessage(
-        `Queued CLOCK_IN ${row.clientEventId.slice(0, 8)}… · ${formatGpsLabel(gps)} — open Outbox to sync.`,
+      const copy = outcomeCopy(
+        'Clock-in sent to the office.',
+        'Clock-in saved on this phone. Send it from More → Sync.',
+        formatGpsLabel(gps),
+        await flushOutbox(),
       );
+      setMessage(copy.message);
+      setError(copy.error);
       await refresh();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Clock-in failed');
@@ -98,11 +98,16 @@ export default function HomeScreen() {
     setError(null);
     setMessage(null);
     try {
-      const { row, gps } = await enqueueDemoClockOut();
+      const { gps } = await enqueueDemoClockOut();
       setLastGps(gps);
-      setMessage(
-        `Queued CLOCK_OUT ${row.clientEventId.slice(0, 8)}… · ${formatGpsLabel(gps)} — open Outbox to sync.`,
+      const copy = outcomeCopy(
+        'Clock-out sent to the office.',
+        'Clock-out saved on this phone. Send it from More → Sync.',
+        formatGpsLabel(gps),
+        await flushOutbox(),
       );
+      setMessage(copy.message);
+      setError(copy.error);
       await refresh();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Clock-out failed');
@@ -111,200 +116,203 @@ export default function HomeScreen() {
     }
   }
 
+  const onPost = Boolean(openAttendanceId);
+
   return (
-    <ScrollView contentContainerStyle={styles.root}>
-      <View style={styles.row}>
-        <View
-          style={[
-            styles.badge,
-            online ? styles.badgeOnline : styles.badgeOffline,
-          ]}
-        >
-          <Text style={styles.badgeText}>{online ? 'Online' : 'Offline'}</Text>
+    <Screen>
+      <View style={styles.hero}>
+        <View style={styles.heroTop}>
+          <View style={styles.heroText}>
+            <Text style={[styles.kicker, { color: colors.accent }]}>
+              {new Date().toLocaleDateString('en-GB', {
+                weekday: 'long',
+                day: 'numeric',
+                month: 'short',
+              })}
+            </Text>
+            <Text style={styles.hello}>
+              {duty?.site?.name || 'Your duty post'}
+            </Text>
+            <Text style={styles.meta}>
+              {duty ? formatShift(duty) : 'Assignment details unavailable'}
+            </Text>
+          </View>
+          <View style={styles.shield}>
+            <Ionicons name="business-outline" size={24} color={colors.accent} />
+          </View>
         </View>
-        <Text style={styles.pending}>Pending: {pending}</Text>
+        <View style={styles.pills}>
+          <View style={[styles.pill, online ? styles.pillOn : styles.pillOff]}>
+            <Ionicons
+              name={online ? 'wifi' : 'cloud-offline-outline'}
+              size={13}
+              color={online ? '#D8F5E4' : '#F8D0D0'}
+            />
+            <Text style={styles.pillText}>{online ? 'Online' : 'Offline'}</Text>
+          </View>
+          <View style={styles.pill}>
+            <Ionicons
+              name="cloud-upload-outline"
+              size={13}
+              color={colors.accent}
+            />
+            <Text style={styles.pillText}>
+              {pending === null ? 'Checking queue…' : pending + ' to sync'}
+            </Text>
+          </View>
+          <View style={[styles.pill, onPost ? styles.pillOn : undefined]}>
+            <Ionicons
+              name={onPost ? 'radio-button-on' : 'radio-button-off'}
+              size={13}
+              color={onPost ? '#D8F5E4' : colors.accent}
+            />
+            <Text style={styles.pillText}>
+              {attendanceReady
+                ? onPost
+                  ? 'On post'
+                  : 'Off post'
+                : 'Checking duty…'}
+            </Text>
+          </View>
+        </View>
       </View>
 
-      <Text style={styles.hello}>Hi, {user?.fullName ?? 'Guard'}</Text>
-      <Text style={styles.meta}>
-        {duty?.employeeNumber ?? user?.email} · Portal 35.6
-      </Text>
-
-      <View style={styles.card}>
-        <Text style={styles.cardLabel}>Assigned site</Text>
-        <Text style={styles.cardValue}>
-          {duty?.site?.code ?? 'No site yet'}
-        </Text>
-        <Text style={styles.cardMeta}>
-          {duty?.site
-            ? duty.site.name
-            : duty?.note ?? 'Site resolves on first online sync'}
-        </Text>
-        <Text style={styles.cardMeta}>{formatShift(duty)}</Text>
-        <Text style={styles.cardMeta}>
-          {lastGps
-            ? formatGpsLabel(lastGps)
-            : 'GPS resolves on clock-in / refresh'}
-        </Text>
-        {openAttendanceId ? (
-          <Text style={styles.cardMeta}>
-            On duty · attendance {openAttendanceId.slice(0, 8)}…
+      <Section title="Shift attendance" icon="time-outline" />
+      <Card>
+        <View style={styles.siteRow}>
+          <IconBadge name="person-outline" />
+          <View style={styles.flex}>
+            <Text style={styles.siteName}>{user?.fullName ?? 'Guard'}</Text>
+            <Text style={styles.quiet}>
+              {[duty?.employeeNumber ?? user?.email, duty?.site?.code]
+                .filter(Boolean)
+                .join(' · ')}
+            </Text>
+          </View>
+        </View>
+        <View style={styles.fact}>
+          <Ionicons
+            name="navigate-outline"
+            size={16}
+            color={colors.accentInk}
+          />
+          <Text style={styles.factText}>
+            {lastGps
+              ? formatGpsLabel(lastGps)
+              : 'Location is captured when you clock in.'}
           </Text>
-        ) : (
-          <Text style={styles.cardMeta}>No open attendance (sync CLOCK_IN)</Text>
-        )}
-      </View>
+        </View>
+        <Button
+          label={onPost ? 'Clock out' : 'Clock in'}
+          icon={onPost ? 'log-out-outline' : 'log-in-outline'}
+          busy={busy}
+          disabled={!attendanceReady}
+          onPress={() => void (onPost ? onClockOut() : onClockIn())}
+        />
+      </Card>
 
-      <Text style={styles.disclaimer}>{DEVICE_TIME_DISCLAIMER}</Text>
-      <Text style={styles.disclaimer}>{GPS_DISCLAIMER}</Text>
-
-      {message ? <Text style={styles.ok}>{message}</Text> : null}
-      {error ? <Text style={styles.error}>{error}</Text> : null}
-
-      <Pressable
-        style={[styles.primary, busy && styles.disabled]}
-        onPress={() => void onClockIn()}
-        disabled={busy}
-      >
-        {busy ? (
-          <ActivityIndicator color="#fff" />
-        ) : (
-          <Text style={styles.primaryText}>Clock in (queue)</Text>
-        )}
-      </Pressable>
-
-      {openAttendanceId ? (
-        <Pressable
-          style={[styles.clockOut, busy && styles.disabled]}
-          onPress={() => void onClockOut()}
-          disabled={busy}
-        >
-          <Text style={styles.clockOutText}>Clock out (queue)</Text>
-        </Pressable>
+      {message ? (
+        <View style={styles.noteOk}>
+          <Ionicons name="checkmark-circle" size={18} color={colors.ok} />
+          <Text style={styles.noteOkText}>{message}</Text>
+        </View>
+      ) : null}
+      {error ? (
+        <View style={styles.noteBad}>
+          <Ionicons name="alert-circle" size={18} color={colors.danger} />
+          <Text style={styles.noteBadText}>{error}</Text>
+        </View>
       ) : null}
 
-      <View style={styles.links}>
-        <Link href="/(app)/alertness" asChild>
-          <Pressable style={styles.secondary}>
-            <Text style={styles.secondaryText}>Alertness</Text>
-          </Pressable>
-        </Link>
-        <Link href="/(app)/patrol" asChild>
-          <Pressable style={styles.secondary}>
-            <Text style={styles.secondaryText}>Patrol</Text>
-          </Pressable>
-        </Link>
-        <Link href="/(app)/parking-patrol" asChild>
-          <Pressable style={styles.secondary}>
-            <Text style={styles.secondaryText}>Parking patrol</Text>
-          </Pressable>
-        </Link>
-        <Link href="/(app)/incident" asChild>
-          <Pressable style={styles.secondary}>
-            <Text style={styles.secondaryText}>Incident</Text>
-          </Pressable>
-        </Link>
-        <Link href="/(app)/emergency" asChild>
-          <Pressable style={styles.panic}>
-            <Text style={styles.panicText}>Emergency</Text>
-          </Pressable>
-        </Link>
-        <Link href="/(app)/equipment" asChild>
-          <Pressable style={styles.secondary}>
-            <Text style={styles.secondaryText}>Equipment</Text>
-          </Pressable>
-        </Link>
-        <Link href="/(app)/notices" asChild>
-          <Pressable style={styles.secondary}>
-            <Text style={styles.secondaryText}>Supervisor messages</Text>
-          </Pressable>
-        </Link>
-        <Link href="/(app)/outbox" asChild>
-          <Pressable style={styles.secondary}>
-            <Text style={styles.secondaryText}>Outbox</Text>
-          </Pressable>
-        </Link>
-      </View>
-
-      <Pressable style={styles.logout} onPress={() => void logout()}>
-        <Text style={styles.logoutText}>Sign out</Text>
-      </Pressable>
-    </ScrollView>
+      <Link href="/(app)/emergency" asChild>
+        <Pressable style={styles.emergency}>
+          <Ionicons name="warning" size={18} color="#FFFFFF" />
+          <Text style={styles.emergencyText}>
+            Emergency — alert your supervisor
+          </Text>
+        </Pressable>
+      </Link>
+      <EmployeeOverview />
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { padding: 20, gap: 12, paddingBottom: 32 },
-  row: {
+  hero: {
+    backgroundColor: colors.navy,
+    borderRadius: 22,
+    padding: 16,
+    gap: 14,
+  },
+  heroTop: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  shield: {
+    width: 52,
+    height: 52,
+    borderRadius: 16,
+    borderWidth: 1.5,
+    borderColor: colors.accent,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.navySoft,
+  },
+  heroText: { flex: 1 },
+  hello: { color: colors.cream, fontSize: 28, fontWeight: '700' },
+  meta: { color: '#C5D0DC', marginTop: 2, fontSize: 13 },
+  pills: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  pill: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    gap: 5,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    backgroundColor: 'rgba(255,255,255,0.08)',
   },
-  badge: { borderRadius: 6, paddingHorizontal: 10, paddingVertical: 4 },
-  badgeOnline: { backgroundColor: '#d6f5e3' },
-  badgeOffline: { backgroundColor: '#fde2e1' },
-  badgeText: { fontWeight: '700', color: '#1a2b3c', fontSize: 12 },
-  pending: { color: '#445566', fontWeight: '600' },
-  hello: { fontSize: 24, fontWeight: '700', color: '#0f2744', marginTop: 8 },
-  meta: { color: '#667788', marginBottom: 8 },
-  card: {
-    backgroundColor: '#fff',
-    borderRadius: 10,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: '#d9e2ec',
-    gap: 4,
-  },
-  cardLabel: {
-    color: '#667788',
-    fontSize: 12,
-    textTransform: 'uppercase',
+  pillOn: { backgroundColor: 'rgba(27,107,58,0.45)' },
+  pillOff: { backgroundColor: 'rgba(155,44,44,0.4)' },
+  pillText: { color: colors.cream, fontSize: 12, fontWeight: '700' },
+  siteRow: { flexDirection: 'row', gap: 12, alignItems: 'flex-start' },
+  flex: { flex: 1 },
+  kicker: {
+    color: colors.accentInk,
+    fontSize: 11,
+    fontWeight: '700',
     letterSpacing: 0.6,
+    textTransform: 'uppercase',
   },
-  cardValue: { fontSize: 18, fontWeight: '700', color: '#0f2744' },
-  cardMeta: { color: '#556677', fontSize: 13 },
-  disclaimer: {
-    color: '#6a7a8a',
-    fontSize: 12,
-    lineHeight: 17,
-    backgroundColor: '#e8eef4',
-    padding: 10,
-    borderRadius: 8,
+  siteName: {
+    color: colors.ink,
+    fontSize: 18,
+    fontWeight: '700',
+    marginTop: 2,
   },
-  ok: { color: '#1b6b3a' },
-  error: { color: '#b3261e' },
-  primary: {
-    backgroundColor: '#0f2744',
-    borderRadius: 8,
-    paddingVertical: 14,
+  quiet: { color: colors.muted, fontSize: 13, marginTop: 2 },
+  fact: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
+  factText: { flex: 1, color: colors.ink, fontSize: 13, lineHeight: 18 },
+  noteOk: {
+    flexDirection: 'row',
+    gap: 8,
+    backgroundColor: colors.okBg,
+    borderRadius: 14,
+    padding: 12,
+  },
+  noteOkText: { flex: 1, color: colors.ok, fontSize: 13, lineHeight: 18 },
+  noteBad: {
+    flexDirection: 'row',
+    gap: 8,
+    backgroundColor: colors.dangerBg,
+    borderRadius: 14,
+    padding: 12,
+  },
+  noteBadText: { flex: 1, color: colors.danger, fontSize: 13, lineHeight: 18 },
+  emergency: {
+    minHeight: 48,
+    borderRadius: 14,
+    backgroundColor: '#9B1C1C',
+    flexDirection: 'row',
     alignItems: 'center',
-    marginTop: 8,
+    justifyContent: 'center',
+    gap: 8,
   },
-  primaryText: { color: '#fff', fontWeight: '700', fontSize: 16 },
-  clockOut: {
-    backgroundColor: '#5c2d0e',
-    borderRadius: 8,
-    paddingVertical: 14,
-    alignItems: 'center',
-  },
-  clockOutText: { color: '#fff', fontWeight: '700', fontSize: 16 },
-  links: { gap: 8 },
-  secondary: {
-    borderWidth: 1,
-    borderColor: '#0f2744',
-    borderRadius: 8,
-    paddingVertical: 12,
-    alignItems: 'center',
-  },
-  secondaryText: { color: '#0f2744', fontWeight: '600' },
-  panic: {
-    backgroundColor: '#9b1c1c',
-    borderRadius: 8,
-    paddingVertical: 12,
-    alignItems: 'center',
-  },
-  panicText: { color: '#fff', fontWeight: '700' },
-  logout: { alignItems: 'center', paddingVertical: 12, marginTop: 8 },
-  logoutText: { color: '#8899aa' },
-  disabled: { opacity: 0.7 },
+  emergencyText: { color: '#FFFFFF', fontWeight: '700' },
 });

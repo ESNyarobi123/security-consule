@@ -16,7 +16,7 @@ Requires `core-api` on `:4001` with seed data.
 
 | | |
 |---|---|
-| Login | `supervisor1@highlink.co.tz` / `ChangeMe123!` |
+| Login | `supervisor1@highlink.co.tz` / `<seeded-dev-password — weka kwenye env, usiweke literal hapa>` |
 | Roles | `SUPERVISOR` or `SUPER_ADMIN` |
 | Demo site | `SITE-WAREHOUSE-A` |
 

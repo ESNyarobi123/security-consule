@@ -1,14 +1,5 @@
-import { useCallback, useState } from 'react';
-import {
-  ActivityIndicator,
-  FlatList,
-  Pressable,
-  RefreshControl,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { useCallback, useMemo, useState } from 'react';
+import { ActivityIndicator, FlatList, RefreshControl, Text, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { useOnline } from '@/hooks/useOnline';
 import { useSiteDuty } from '@/hooks/useSiteDuty';
@@ -17,11 +8,16 @@ import {
   updateStatus,
   type Incident,
 } from '@/services/incidents';
+import { colors } from '@/ui/theme';
+import { Banner, Button, Card, Choice, Choices, Empty, Field, Section, StatusPill } from '@/ui/ui';
+
+type Filter = 'OPEN' | 'INVESTIGATING' | 'RESOLVED' | 'ALL';
 
 export default function IncidentsScreen() {
   const online = useOnline();
   const { site } = useSiteDuty();
   const [rows, setRows] = useState<Incident[]>([]);
+  const [filter, setFilter] = useState<Filter>('ALL');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [acting, setActing] = useState<string | null>(null);
@@ -47,6 +43,11 @@ export default function IncidentsScreen() {
     }, [load]),
   );
 
+  const visible = useMemo(
+    () => (filter === 'ALL' ? rows : rows.filter((row) => row.status === filter)),
+    [rows, filter],
+  );
+
   async function act(
     item: Incident,
     kind: 'INVESTIGATING' | 'RESOLVED' | 'CLOSED',
@@ -60,13 +61,13 @@ export default function IncidentsScreen() {
       } else if (kind === 'RESOLVED') {
         const resolution = note.trim();
         if (resolution.length < 8) {
-          throw new Error('Enter a resolution (min 8 characters) above');
+          throw new Error('Enter a resolution of at least 8 characters');
         }
         await updateStatus(item.id, { status: 'RESOLVED', resolution });
       } else {
         const resolution = note.trim();
         if (resolution.length < 8) {
-          throw new Error('Enter resolution / closure note (min 8) above');
+          throw new Error('Enter a closure note of at least 8 characters');
         }
         await updateStatus(item.id, {
           status: 'CLOSED',
@@ -84,152 +85,102 @@ export default function IncidentsScreen() {
   }
 
   return (
-    <View style={styles.root}>
-      {!online ? (
-        <Text style={styles.warn}>Offline — status actions disabled.</Text>
-      ) : null}
-      <Text style={styles.hint}>
-        Reporter cannot resolve or close. Closer cannot be the resolver.
-        Closure is role-gated (BOM / Ops Mgr+).
-      </Text>
-      <TextInput
-        style={styles.input}
-        placeholder="Resolution / closure note"
-        value={note}
-        onChangeText={setNote}
-        multiline
-      />
-      {error ? <Text style={styles.error}>{error}</Text> : null}
-      {busy && rows.length === 0 ? (
-        <ActivityIndicator color="#0f2744" style={{ marginTop: 24 }} />
-      ) : (
-        <FlatList
-          data={rows}
-          keyExtractor={(item) => item.id}
-          refreshControl={
-            <RefreshControl
-              refreshing={busy}
-              onRefresh={() => void load()}
-              tintColor="#0f2744"
-            />
-          }
-          ListEmptyComponent={
-            <Text style={styles.empty}>No open incidents at this site.</Text>
-          }
-          renderItem={({ item }) => {
-            const next = item.allowedNextStatuses ?? [];
-            return (
-              <View style={styles.row}>
-                <Text style={styles.status}>{item.status}</Text>
-                <Text style={styles.title}>{item.title}</Text>
-                {item.incidentNumber ? (
-                  <Text style={styles.meta}>{item.incidentNumber}</Text>
-                ) : null}
-                {item.description ? (
-                  <Text style={styles.desc} numberOfLines={3}>
-                    {item.description}
-                  </Text>
-                ) : null}
-                {item.blockedReason ? (
-                  <Text style={styles.warn}>{item.blockedReason}</Text>
-                ) : null}
-                <View style={styles.actions}>
-                  {next.includes('INVESTIGATING') ? (
-                    <Pressable
-                      style={[
-                        styles.btn,
-                        (!online || acting === `INVESTIGATING-${item.id}`) &&
-                          styles.disabled,
-                      ]}
-                      disabled={!online || acting === `INVESTIGATING-${item.id}`}
-                      onPress={() => void act(item, 'INVESTIGATING')}
-                    >
-                      <Text style={styles.btnText}>Investigate</Text>
-                    </Pressable>
-                  ) : null}
-                  {next.includes('RESOLVED') ? (
-                    <Pressable
-                      style={[
-                        styles.btn,
-                        (!online || acting === `RESOLVED-${item.id}`) &&
-                          styles.disabled,
-                      ]}
-                      disabled={!online || acting === `RESOLVED-${item.id}`}
-                      onPress={() => void act(item, 'RESOLVED')}
-                    >
-                      <Text style={styles.btnText}>Resolve</Text>
-                    </Pressable>
-                  ) : null}
-                  {next.includes('CLOSED') ? (
-                    <Pressable
-                      style={[
-                        styles.btnGhost,
-                        (!online || acting === `CLOSED-${item.id}`) &&
-                          styles.disabled,
-                      ]}
-                      disabled={!online || acting === `CLOSED-${item.id}`}
-                      onPress={() => void act(item, 'CLOSED')}
-                    >
-                      <Text style={styles.btnGhostText}>Close</Text>
-                    </Pressable>
-                  ) : null}
-                </View>
-              </View>
-            );
-          }}
-        />
-      )}
-    </View>
+    <FlatList
+      style={{ flex: 1, backgroundColor: colors.canvas }}
+      contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 28 }}
+      data={visible}
+      keyExtractor={(item) => item.id}
+      keyboardShouldPersistTaps="handled"
+      refreshControl={
+        <RefreshControl refreshing={busy} onRefresh={() => void load()} tintColor={colors.navy} />
+      }
+      ListHeaderComponent={
+        <View style={{ gap: 12 }}>
+          <Banner
+            icon="warning-outline"
+            text="The person who reported it cannot resolve or close it. The officer who resolved it cannot approve the closure."
+          />
+          {!online ? (
+            <Banner tone="warn" icon="cloud-offline-outline" text="Offline — status actions are closed." />
+          ) : null}
+          {error ? <Banner tone="error" icon="alert-circle" text={error} /> : null}
+          <Section title="Open cases" icon="folder-open-outline" />
+          <Choices>
+            <Choice label="All" icon="layers-outline" active={filter === 'ALL'} onPress={() => setFilter('ALL')} />
+            <Choice label="Open" icon="alert-circle-outline" active={filter === 'OPEN'} onPress={() => setFilter('OPEN')} />
+            <Choice label="Investigating" icon="search-outline" active={filter === 'INVESTIGATING'} onPress={() => setFilter('INVESTIGATING')} />
+            <Choice label="Resolved" icon="checkmark-outline" active={filter === 'RESOLVED'} onPress={() => setFilter('RESOLVED')} />
+          </Choices>
+          <Field
+            icon="create-outline"
+            placeholder="Resolution or closure note (at least 8 characters)"
+            value={note}
+            onChangeText={setNote}
+            multiline
+            style={{ minHeight: 72, textAlignVertical: 'top' }}
+          />
+          {busy && rows.length === 0 ? <ActivityIndicator color={colors.navy} /> : null}
+        </View>
+      }
+      ListEmptyComponent={
+        busy ? null : (
+          <Card>
+            <Empty icon="shield-checkmark-outline" title="No cases in this view" />
+          </Card>
+        )
+      }
+      renderItem={({ item }) => {
+        const next = item.allowedNextStatuses ?? [];
+        return (
+          <Card>
+            <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+              <StatusPill value={item.status} />
+              {item.severity ? <StatusPill value={item.severity} /> : null}
+            </View>
+            <Text style={{ color: colors.ink, fontSize: 16, fontWeight: '700' }}>{item.title}</Text>
+            {item.incidentNumber ? (
+              <Text style={{ color: colors.muted, fontSize: 12 }}>{item.incidentNumber}</Text>
+            ) : null}
+            {item.description ? (
+              <Text style={{ color: colors.ink, fontSize: 14, lineHeight: 20 }} numberOfLines={4}>
+                {item.description}
+              </Text>
+            ) : null}
+            {item.blockedReason ? (
+              <Banner tone="warn" icon="lock-closed-outline" text={item.blockedReason} />
+            ) : null}
+            {next.includes('INVESTIGATING') ? (
+              <Button
+                label="Investigate"
+                icon="search-outline"
+                tone="navy"
+                disabled={!online}
+                busy={acting === `INVESTIGATING-${item.id}`}
+                onPress={() => void act(item, 'INVESTIGATING')}
+              />
+            ) : null}
+            {next.includes('RESOLVED') ? (
+              <Button
+                label="Resolve"
+                icon="checkmark-outline"
+                disabled={!online}
+                busy={acting === `RESOLVED-${item.id}`}
+                onPress={() => void act(item, 'RESOLVED')}
+              />
+            ) : null}
+            {next.includes('CLOSED') ? (
+              <Button
+                label="Close"
+                icon="lock-closed-outline"
+                tone="ghost"
+                disabled={!online}
+                busy={acting === `CLOSED-${item.id}`}
+                onPress={() => void act(item, 'CLOSED')}
+              />
+            ) : null}
+          </Card>
+        );
+      }}
+    />
   );
 }
-
-const styles = StyleSheet.create({
-  root: { flex: 1, padding: 16 },
-  hint: { color: '#667788', fontSize: 12, marginBottom: 8 },
-  warn: { color: '#8a5a00', marginBottom: 8 },
-  error: { color: '#b3261e', marginBottom: 8 },
-  empty: { color: '#667788', marginTop: 24, textAlign: 'center' },
-  input: {
-    borderWidth: 1,
-    borderColor: '#c5d0dc',
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    minHeight: 64,
-    marginBottom: 8,
-    backgroundColor: '#fff',
-    textAlignVertical: 'top',
-  },
-  row: {
-    borderBottomWidth: 1,
-    borderBottomColor: '#d9e2ec',
-    paddingVertical: 12,
-    gap: 4,
-  },
-  status: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#667788',
-    textTransform: 'uppercase',
-  },
-  title: { fontWeight: '700', color: '#0f2744', fontSize: 16 },
-  meta: { color: '#667788', fontSize: 12 },
-  desc: { color: '#334455', fontSize: 14, marginTop: 2 },
-  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 6 },
-  btn: {
-    backgroundColor: '#0f2744',
-    borderRadius: 6,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-  },
-  btnText: { color: '#fff', fontWeight: '700', fontSize: 13 },
-  btnGhost: {
-    borderWidth: 1,
-    borderColor: '#0f2744',
-    borderRadius: 6,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-  },
-  btnGhostText: { color: '#0f2744', fontWeight: '700', fontSize: 13 },
-  disabled: { opacity: 0.45 },
-});

@@ -1,12 +1,5 @@
 import { useCallback, useState } from 'react';
-import {
-  ActivityIndicator,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { Text } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { useOnline } from '@/hooks/useOnline';
 import {
@@ -18,10 +11,23 @@ import {
   type PatrolRouteSummary,
 } from '@/services/patrol';
 import { resolveDemoSite } from '@/services/sites';
+import { flushOutbox, outcomeCopy } from '@/services/sync';
+import { colors } from '@/ui/theme';
+import {
+  Section,
+  Banner,
+  Button,
+  Card,
+  Choice,
+  Choices,
+  Field,
+  Screen,
+} from '@/ui/ui';
 
 export default function PatrolScreen() {
   const online = useOnline();
   const [routes, setRoutes] = useState<PatrolRouteSummary[]>([]);
+  const [siteLabel, setSiteLabel] = useState('');
   const [routeId, setRouteId] = useState('');
   const [checkpointId, setCheckpointId] = useState('');
   const [token, setToken] = useState('');
@@ -37,6 +43,7 @@ export default function PatrolScreen() {
     setError(null);
     try {
       const site = await resolveDemoSite();
+      setSiteLabel(`${site.code} · ${site.name}`);
       const list = await listPatrolRoutes(site.id, { allowCache: true });
       setRoutes(list);
       setRouteId((current) => current || list[0]?.id || '');
@@ -48,7 +55,7 @@ export default function PatrolScreen() {
       setError(
         e instanceof Error
           ? e.message
-          : 'Patrol routes unavailable. Open this screen online once to cache.',
+          : 'Patrol routes are unavailable. Open this screen online once to keep a copy.',
       );
     }
   }, []);
@@ -76,15 +83,20 @@ export default function PatrolScreen() {
     setError(null);
     setMessage(null);
     try {
-      const { row, gps } = await enqueuePatrolRouteScan(
+      const { gps } = await enqueuePatrolRouteScan(
         selectedRoute,
         selectedCheckpoint,
         token,
       );
-      setMessage(
-        `Queued scan for ${selectedCheckpoint.code} · ${row.clientEventId.slice(0, 8)}… · ${formatGpsLabel(gps)} — sync from Outbox.`,
+      const copy = outcomeCopy(
+        `Scan for ${selectedCheckpoint.code} sent to the office.`,
+        `Scan for ${selectedCheckpoint.code} saved on this phone. Send it from More → Sync.`,
+        formatGpsLabel(gps),
+        await flushOutbox(),
       );
-      setToken('');
+      setMessage(copy.message);
+      setError(copy.error);
+      if (!copy.error) setToken('');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Patrol scan failed');
     } finally {
@@ -98,19 +110,26 @@ export default function PatrolScreen() {
     setError(null);
     setMessage(null);
     try {
-      const { row, gps } = await enqueuePatrolIssueReport({
+      const { gps } = await enqueuePatrolIssueReport({
         route: selectedRoute,
         checkpointId: selectedCheckpoint?.id,
         title: issueTitle,
         description: issueDescription,
         severity,
       });
-      setMessage(
-        `Queued PATROL_ISSUE · ${row.clientEventId.slice(0, 8)}… · ${formatGpsLabel(gps)}. It becomes an incident after Outbox sync.`,
+      const copy = outcomeCopy(
+        'Issue sent to the office.',
+        'Issue saved on this phone. Send it from More → Sync.',
+        formatGpsLabel(gps),
+        await flushOutbox(),
       );
-      setIssueTitle('');
-      setIssueDescription('');
-      setIssueOpen(false);
+      setMessage(copy.message);
+      setError(copy.error);
+      if (!copy.error) {
+        setIssueTitle('');
+        setIssueDescription('');
+        setIssueOpen(false);
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Patrol issue failed');
     } finally {
@@ -119,237 +138,139 @@ export default function PatrolScreen() {
   }
 
   return (
-    <View style={styles.root}>
-      <Text style={styles.hint}>
-        Select a patrol route and checkpoint, then scan or enter the physical
-        QR/NFC token. Routes cache for offline duty; GPS is captured for scans
-        and issue reports.
-      </Text>
+    <Screen>
+      <Banner
+        icon="walk-outline"
+        text="Choose the route and checkpoint, then enter the code on the QR or NFC tag. Routes stay on the phone for offline duty."
+      />
+      {message ? (
+        <Banner tone="ok" icon="checkmark-circle" text={message} />
+      ) : null}
+      {error ? <Banner tone="error" icon="alert-circle" text={error} /> : null}
 
-      <Text style={styles.label}>Patrol route</Text>
-      <View style={styles.chips}>
-        {routes.map((route) => (
-          <Pressable
-            key={route.id}
-            style={[styles.chip, route.id === routeId && styles.chipActive]}
-            onPress={() => selectRoute(route)}
-          >
-            <Text
-              style={[
-                styles.chipText,
-                route.id === routeId && styles.chipTextActive,
-              ]}
-            >
-              {route.name}
-            </Text>
-          </Pressable>
-        ))}
-      </View>
+      <Card>
+        <Section title="Patrol assignment" icon="map-outline" />
+        <Text style={label}>Route</Text>
+        {routes.length === 0 ? (
+          <Text style={{ color: colors.muted, fontSize: 13 }}>
+            {online
+              ? `No active patrol route${siteLabel ? ` for ${siteLabel}` : ' for this site'}.`
+              : 'Offline. Open this screen online once so the routes can be kept on the phone.'}
+          </Text>
+        ) : (
+          <Choices>
+            {routes.map((route) => (
+              <Choice
+                key={route.id}
+                label={route.name}
+                active={route.id === routeId}
+                onPress={() => selectRoute(route)}
+              />
+            ))}
+          </Choices>
+        )}
 
-      <Text style={styles.label}>Checkpoint</Text>
-      <View style={styles.chips}>
-        {(selectedRoute?.checkpoints ?? []).map((checkpoint) => (
-          <Pressable
-            key={checkpoint.id}
-            style={[
-              styles.chip,
-              checkpoint.id === checkpointId && styles.chipActive,
-            ]}
-            onPress={() => {
-              setCheckpointId(checkpoint.id);
-              setToken('');
-            }}
-          >
-            <Text
-              style={[
-                styles.chipText,
-                checkpoint.id === checkpointId && styles.chipTextActive,
-              ]}
-            >
-              {checkpoint.code}
-            </Text>
-          </Pressable>
-        ))}
-      </View>
+        <Text style={label}>Checkpoint</Text>
+        <Choices>
+          {(selectedRoute?.checkpoints ?? []).map((checkpoint) => (
+            <Choice
+              key={checkpoint.id}
+              label={checkpoint.code}
+              active={checkpoint.id === checkpointId}
+              onPress={() => {
+                setCheckpointId(checkpoint.id);
+                setToken('');
+              }}
+            />
+          ))}
+        </Choices>
+      </Card>
 
-      <Text style={styles.label}>QR / NFC token</Text>
-      <TextInput
-        style={styles.input}
-        value={token}
-        onChangeText={setToken}
-        autoCapitalize="characters"
-        autoCorrect={false}
-        placeholder="Scan or enter physical token"
+      <Card>
+        <Section title="Checkpoint scan" icon="scan-outline" />
+        <Text style={label}>QR or NFC code</Text>
+        <Field
+          icon="qr-code-outline"
+          value={token}
+          onChangeText={setToken}
+          autoCapitalize="characters"
+          autoCorrect={false}
+          placeholder="Enter the code on the tag"
+        />
+        <Text style={{ color: colors.muted, fontSize: 12 }}>
+          {routes.length > 0
+            ? `${routes.length} route${routes.length === 1 ? '' : 's'} ${online ? 'from the office' : 'saved on this phone'}`
+            : ''}
+        </Text>
+
+        <Button
+          label="Save checkpoint scan"
+          icon="scan-outline"
+          busy={busy}
+          disabled={!token.trim() || !selectedCheckpoint}
+          onPress={() => void onQueueScan()}
+        />
+      </Card>
+
+      <Button
+        tone="ghost"
+        label={
+          issueOpen ? 'Close issue form' : 'Report a problem on this route'
+        }
+        icon="warning-outline"
+        disabled={!selectedRoute || busy}
+        onPress={() => setIssueOpen((open) => !open)}
       />
 
-      <Text style={styles.meta}>
-        {routes.length > 0
-          ? `${routes.length} route(s) ${online ? 'loaded' : 'from cache'}`
-          : online
-            ? 'No active patrol routes for site'
-            : 'Offline — need cached patrol routes'}
-      </Text>
-
-      {message ? <Text style={styles.ok}>{message}</Text> : null}
-      {error ? <Text style={styles.error}>{error}</Text> : null}
-
-      <Pressable
-        style={[styles.primary, busy && styles.disabled]}
-        onPress={() => void onQueueScan()}
-        disabled={busy || !token.trim() || !selectedCheckpoint}
-      >
-        {busy ? (
-          <ActivityIndicator color="#fff" />
-        ) : (
-          <Text style={styles.primaryText}>Queue patrol scan</Text>
-        )}
-      </Pressable>
-
-      <Pressable
-        style={styles.issueButton}
-        onPress={() => setIssueOpen((open) => !open)}
-        disabled={!selectedRoute}
-      >
-        <Text style={styles.issueButtonText}>
-          {issueOpen ? 'Cancel issue report' : 'Report patrol issue'}
-        </Text>
-      </Pressable>
-
       {issueOpen ? (
-        <View style={styles.issuePanel}>
-          <Text style={styles.label}>Issue title</Text>
-          <TextInput
-            style={styles.input}
+        <Card>
+          <Field
+            icon="pencil-outline"
             value={issueTitle}
             onChangeText={setIssueTitle}
-            placeholder="e.g. Broken perimeter light"
+            placeholder="What is wrong?"
           />
-          <Text style={styles.label}>Description</Text>
-          <TextInput
-            style={[styles.input, styles.multiline]}
+          <Field
+            icon="reader-outline"
             value={issueDescription}
             onChangeText={setIssueDescription}
-            placeholder="Describe what you observed"
+            placeholder="Describe what you saw"
             multiline
+            style={{ minHeight: 88, textAlignVertical: 'top' }}
           />
-          <Text style={styles.label}>Severity</Text>
-          <View style={styles.chips}>
+          <Choices>
             {(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'] as const).map((level) => (
-              <Pressable
+              <Choice
                 key={level}
-                style={[styles.chip, severity === level && styles.chipActive]}
+                label={level}
+                active={severity === level}
                 onPress={() => setSeverity(level)}
-              >
-                <Text
-                  style={[
-                    styles.chipText,
-                    severity === level && styles.chipTextActive,
-                  ]}
-                >
-                  {level}
-                </Text>
-              </Pressable>
+              />
             ))}
-          </View>
-          <Pressable
-            style={[styles.primary, busy && styles.disabled]}
+          </Choices>
+          <Button
+            label="Save issue"
+            icon="paper-plane-outline"
+            busy={busy}
+            disabled={!issueTitle.trim() || !issueDescription.trim()}
             onPress={() => void onQueueIssue()}
-            disabled={
-              busy || !issueTitle.trim() || !issueDescription.trim()
-            }
-          >
-            <Text style={styles.primaryText}>Queue incident report</Text>
-          </Pressable>
-        </View>
+          />
+        </Card>
       ) : null}
 
-      <Pressable
-        style={[styles.secondary, !online && styles.disabled]}
+      <Button
+        tone="ghost"
+        label="Refresh routes"
+        icon="refresh-outline"
+        disabled={!online || busy}
         onPress={() => void loadRoutes()}
-        disabled={!online}
-      >
-        <Text style={styles.secondaryText}>Refresh patrol routes</Text>
-      </Pressable>
-    </View>
+      />
+    </Screen>
   );
 }
 
-const styles = StyleSheet.create({
-  root: { flex: 1, padding: 16, gap: 10 },
-  hint: {
-    color: '#556677',
-    fontSize: 13,
-    lineHeight: 18,
-    backgroundColor: '#e8eef4',
-    padding: 10,
-    borderRadius: 8,
-  },
-  label: {
-    color: '#667788',
-    fontSize: 12,
-    textTransform: 'uppercase',
-    letterSpacing: 0.6,
-    marginTop: 4,
-  },
-  input: {
-    backgroundColor: '#fff',
-    borderWidth: 1,
-    borderColor: '#d9e2ec',
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 12,
-    fontSize: 16,
-    color: '#0f2744',
-    fontWeight: '600',
-  },
-  multiline: { minHeight: 88, textAlignVertical: 'top' },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
-  chip: {
-    borderWidth: 1,
-    borderColor: '#b8c5d1',
-    borderRadius: 999,
-    paddingHorizontal: 11,
-    paddingVertical: 7,
-    backgroundColor: '#fff',
-  },
-  chipActive: { borderColor: '#0f2744', backgroundColor: '#0f2744' },
-  chipText: { color: '#40556b', fontSize: 12, fontWeight: '600' },
-  chipTextActive: { color: '#fff' },
-  meta: { color: '#667788', fontSize: 13 },
-  ok: { color: '#1b6b3a' },
-  error: { color: '#b3261e' },
-  primary: {
-    backgroundColor: '#0f2744',
-    borderRadius: 8,
-    paddingVertical: 14,
-    alignItems: 'center',
-    marginTop: 8,
-  },
-  primaryText: { color: '#fff', fontWeight: '700', fontSize: 16 },
-  secondary: {
-    borderWidth: 1,
-    borderColor: '#0f2744',
-    borderRadius: 8,
-    paddingVertical: 12,
-    alignItems: 'center',
-  },
-  secondaryText: { color: '#0f2744', fontWeight: '600' },
-  issueButton: {
-    borderWidth: 1,
-    borderColor: '#b45309',
-    backgroundColor: '#fff7ed',
-    borderRadius: 8,
-    paddingVertical: 12,
-    alignItems: 'center',
-  },
-  issueButtonText: { color: '#92400e', fontWeight: '700' },
-  issuePanel: {
-    gap: 8,
-    borderWidth: 1,
-    borderColor: '#fed7aa',
-    backgroundColor: '#fffaf5',
-    borderRadius: 10,
-    padding: 12,
-  },
-  disabled: { opacity: 0.5 },
-});
+const label = {
+  color: colors.ink,
+  fontSize: 13,
+  fontWeight: '700' as const,
+};

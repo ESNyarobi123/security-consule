@@ -37,7 +37,11 @@ const SUPERVISOR_EMAIL =
 const GUARD_EMAIL = process.env.GUARD_EMAIL || 'guard1@highlink.co.tz';
 const GATE_EMAIL = process.env.GATE_EMAIL || 'gate1@highlink.co.tz';
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'admin@highlink.co.tz';
-const PASSWORD = process.env.PASSWORD || 'ChangeMe123!';
+const PASSWORD = process.env.PASSWORD;
+if (!PASSWORD) {
+  console.error('Set PASSWORD (seeded demo-user password) and retry.');
+  process.exit(1);
+}
 const SITE_CODE = process.env.SITE_CODE || 'SITE-WAREHOUSE-A';
 const DEMO_GPS = { latitude: -6.7924, longitude: 39.2083 };
 
@@ -99,7 +103,7 @@ async function loginOrFail(email, label) {
   } catch (err) {
     throw new Error(
       `${label} login failed for ${email}: ${err.message}\n` +
-        `  Seed supervisor1@highlink.co.tz / ChangeMe123! (SUPERVISOR) and retry.`,
+        `  Seed supervisor1@highlink.co.tz (SUPERVISOR), run with PASSWORD=<seeded password>.`,
     );
   }
 }

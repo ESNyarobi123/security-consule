@@ -1,14 +1,9 @@
 import { useState } from 'react';
-import {
-  ActivityIndicator,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { Text } from 'react-native';
 import { useOnline } from '@/hooks/useOnline';
 import { raiseGuardEmergency } from '@/services/field';
+import { colors } from '@/ui/theme';
+import { IconBadge, Banner, Button, Card, Field, Screen } from '@/ui/ui';
 
 export default function EmergencyScreen() {
   const online = useOnline();
@@ -20,7 +15,7 @@ export default function EmergencyScreen() {
   async function onPanic() {
     if (!online) {
       setError(
-        'Emergency needs a live connection so supervisors see the FieldAlert now.',
+        'Emergency needs a live connection so your supervisor sees it now.',
       );
       return;
     }
@@ -28,9 +23,9 @@ export default function EmergencyScreen() {
     setError(null);
     setMessage(null);
     try {
-      const row = await raiseGuardEmergency(note);
+      await raiseGuardEmergency(note);
       setMessage(
-        `HIGH FieldAlert sent (${row.alertType}). Supervisors see this on the field-alert board. You cannot acknowledge your own alert.`,
+        'Your supervisor has a high alert. You cannot clear it yourself.',
       );
       setNote('');
     } catch (e) {
@@ -41,54 +36,41 @@ export default function EmergencyScreen() {
   }
 
   return (
-    <View style={styles.root}>
-      <Text style={styles.hint}>
-        Raises a HIGH field alert at SUPERVISOR stage for your assigned site.
-        Use only for real emergencies. Not a chat — supervisors ack on their
-        board.
-      </Text>
-      {message ? <Text style={styles.ok}>{message}</Text> : null}
-      {error ? <Text style={styles.error}>{error}</Text> : null}
-      <TextInput
-        style={styles.input}
+    <Screen>
+      <Card style={{ borderColor: colors.danger, padding: 20 }}>
+        <IconBadge name="warning-outline" danger />
+        <Text style={{ color: colors.danger, fontSize: 20, fontWeight: '800' }}>
+          Use this only in a real emergency
+        </Text>
+        <Text style={{ color: colors.muted, fontSize: 14, lineHeight: 20 }}>
+          It sends a high alert for your site straight to the supervisor board.
+        </Text>
+      </Card>
+      {!online ? (
+        <Banner
+          tone="warn"
+          icon="cloud-offline-outline"
+          text="You are offline. Stay safe and send the alert as soon as you have a signal."
+        />
+      ) : null}
+      {message ? (
+        <Banner tone="ok" icon="checkmark-circle" text={message} />
+      ) : null}
+      {error ? <Banner tone="error" icon="alert-circle" text={error} /> : null}
+      <Field
+        icon="create-outline"
         placeholder="Optional short note"
         value={note}
         onChangeText={setNote}
       />
-      <Pressable
-        style={[styles.panic, busy && styles.disabled]}
+      <Button
+        tone="danger"
+        icon="warning"
+        label="Send emergency alert"
+        busy={busy}
+        disabled={!online}
         onPress={() => void onPanic()}
-        disabled={busy}
-      >
-        {busy ? (
-          <ActivityIndicator color="#fff" />
-        ) : (
-          <Text style={styles.panicText}>Send emergency alert</Text>
-        )}
-      </Pressable>
-    </View>
+      />
+    </Screen>
   );
 }
-
-const styles = StyleSheet.create({
-  root: { flex: 1, padding: 20, gap: 12 },
-  hint: { color: '#556677', fontSize: 13, lineHeight: 18 },
-  ok: { color: '#1b6b3a' },
-  error: { color: '#b3261e' },
-  input: {
-    backgroundColor: '#fff',
-    borderWidth: 1,
-    borderColor: '#d9e2ec',
-    borderRadius: 8,
-    padding: 12,
-    color: '#0f2744',
-  },
-  panic: {
-    backgroundColor: '#9b1c1c',
-    borderRadius: 8,
-    paddingVertical: 16,
-    alignItems: 'center',
-  },
-  panicText: { color: '#fff', fontWeight: '800', fontSize: 16 },
-  disabled: { opacity: 0.7 },
-});

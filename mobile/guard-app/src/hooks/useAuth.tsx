@@ -10,6 +10,7 @@ import {
 import {
   getAccessToken,
   getStoredUser,
+  onSessionInvalid,
   type GuardUser,
 } from '@/services/auth-store';
 import { login as loginApi, logout as logoutApi } from '@/services/auth';
@@ -18,7 +19,7 @@ type AuthState = {
   ready: boolean;
   user: GuardUser | null;
   token: string | null;
-  login: (email: string, password: string) => Promise<void>;
+  login: (email: string, password: string, mfaCode?: string) => Promise<void>;
   logout: () => Promise<void>;
   refreshSession: () => Promise<void>;
 };
@@ -43,8 +44,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     })();
   }, [refreshSession]);
 
-  const login = useCallback(async (email: string, password: string) => {
-    const u = await loginApi(email, password);
+  useEffect(() => onSessionInvalid(() => {
+    setUser(null);
+    setToken(null);
+  }), []);
+
+  const login = useCallback(async (email: string, password: string, mfaCode?: string) => {
+    const u = await loginApi(email, password, mfaCode);
     const t = await getAccessToken();
     setUser(u);
     setToken(t);

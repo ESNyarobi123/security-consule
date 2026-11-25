@@ -1,3 +1,4 @@
+import NetInfo from '@react-native-community/netinfo';
 import { apiRequest } from '@/services/api';
 import {
   clearOpenAttendanceId,
@@ -75,4 +76,40 @@ export async function syncOutboxNow(): Promise<SyncSummary> {
     await revertSyncingToPending();
     throw err;
   }
+}
+
+export type FlushResult =
+  | { state: 'sent' }
+  | { state: 'queued' }
+  | { state: 'rejected'; reason: string };
+
+/** Send anything waiting. Offline, or a network miss, keeps the record on the phone. */
+export async function flushOutbox(): Promise<FlushResult> {
+  const net = await NetInfo.fetch();
+  if (net.isConnected === false) return { state: 'queued' };
+  try {
+    const result = await syncOutboxNow();
+    const rejected = result.results.find((row) => row.status === 'REJECTED');
+    if (rejected) {
+      return {
+        state: 'rejected',
+        reason: rejected.message || 'The office rejected this record.',
+      };
+    }
+    if (result.sent === 0) return { state: 'queued' };
+    return { state: 'sent' };
+  } catch {
+    return { state: 'queued' };
+  }
+}
+
+export function outcomeCopy(
+  sent: string,
+  saved: string,
+  detail: string,
+  flush: FlushResult,
+): { message: string | null; error: string | null } {
+  if (flush.state === 'rejected') return { message: null, error: flush.reason };
+  const lead = flush.state === 'sent' ? sent : saved;
+  return { message: `${lead} ${detail}`.trim(), error: null };
 }

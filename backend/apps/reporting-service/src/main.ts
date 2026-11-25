@@ -5,10 +5,16 @@ import {
   NestFastifyApplication,
 } from '@nestjs/platform-fastify';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
-import { HttpExceptionFilter, ResponseInterceptor } from '@pssms/shared';
+import {
+  assertStrongJwtSecret,
+  HttpExceptionFilter,
+  ResponseInterceptor,
+} from '@pssms/shared';
 import { AppModule } from './app.module';
 
 async function bootstrap() {
+  // Fail fast rather than boot with a missing/default (forgeable) token secret.
+  assertStrongJwtSecret();
   const app = await NestFactory.create<NestFastifyApplication>(
     AppModule,
     new FastifyAdapter({ logger: true }),

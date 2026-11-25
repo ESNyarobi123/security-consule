@@ -5,11 +5,13 @@
     "version": "0.1.0",
     "orientation": "portrait",
     "scheme": "pssms-guard",
+    "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "newArchEnabled": true,
     "splash": {
+      "image": "./assets/splash.png",
       "resizeMode": "contain",
-      "backgroundColor": "#0f2744"
+      "backgroundColor": "#0B1F3A"
     },
     "ios": {
       "supportsTablet": false,
@@ -20,10 +22,13 @@
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#0f2744"
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#0B1F3A"
       },
       "package": "tz.co.highlink.guard",
       "permissions": [
+        "INTERNET",
+        "ACCESS_NETWORK_STATE",
         "ACCESS_COARSE_LOCATION",
         "ACCESS_FINE_LOCATION"
       ]
@@ -37,7 +42,9 @@
         {
           "locationWhenInUsePermission": "HIGHLINK Guard uses your location for clock-in, alertness, and patrol audit."
         }
-      ]
+      ],
+      "expo-asset",
+      "expo-font"
     ],
     "experiments": {
       "typedRoutes": true

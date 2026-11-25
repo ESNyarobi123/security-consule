@@ -19,7 +19,11 @@ const API_BASE = (
 
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'admin@highlink.co.tz';
 const GATE_EMAIL = process.env.GATE_EMAIL || 'gate1@highlink.co.tz';
-const PASSWORD = process.env.PASSWORD || 'ChangeMe123!';
+const PASSWORD = process.env.PASSWORD;
+if (!PASSWORD) {
+  console.error('Set PASSWORD (seeded demo-user password) and retry.');
+  process.exit(1);
+}
 const SITE_CODE = process.env.SITE_CODE || 'SITE-WAREHOUSE-A';
 const GATE_CODE = process.env.GATE_CODE || 'GATE-MAIN';
 

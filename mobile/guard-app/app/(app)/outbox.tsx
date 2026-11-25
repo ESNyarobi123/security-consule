@@ -1,22 +1,60 @@
 import { useCallback, useState } from 'react';
-import {
-  ActivityIndicator,
-  FlatList,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { FlatList, Text, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
 import { DEVICE_TIME_DISCLAIMER } from '@/constants/config';
 import { useOnline } from '@/hooks/useOnline';
 import { listOutbox } from '@/offline/outbox';
-import type { FieldEventType, OutboxRow } from '@/offline/types';
+import type { FieldEventType, OutboxRow, OutboxStatus } from '@/offline/types';
 import { syncOutboxNow } from '@/services/sync';
+import { colors } from '@/ui/theme';
+import {
+  Section,
+  Choice,
+  Choices,
+  Banner,
+  Button,
+  Card,
+  Empty,
+  Screen,
+  type IconName,
+} from '@/ui/ui';
+
+const EVENT_ICON: Record<FieldEventType, IconName> = {
+  CLOCK_IN: 'log-in-outline',
+  CLOCK_OUT: 'log-out-outline',
+  ALERTNESS_CONFIRM: 'pulse-outline',
+  PATROL_SCAN: 'walk-outline',
+  PATROL_ISSUE: 'warning-outline',
+  INCIDENT: 'document-text-outline',
+};
+
+const EVENT_LABEL: Record<FieldEventType, string> = {
+  CLOCK_IN: 'Clock in',
+  CLOCK_OUT: 'Clock out',
+  ALERTNESS_CONFIRM: 'Alertness',
+  PATROL_SCAN: 'Patrol scan',
+  PATROL_ISSUE: 'Patrol issue',
+  INCIDENT: 'Incident',
+};
 
 export default function OutboxScreen() {
   const online = useOnline();
   const [rows, setRows] = useState<OutboxRow[]>([]);
+  const [filter, setFilter] = useState('All');
+  const groups = ['All', 'Waiting', 'Sent', 'Rejected'];
+  const visible = rows.filter(
+    (r) =>
+      filter === 'All' ||
+      (filter === 'Sent' &&
+        (r.status === 'ACCEPTED' || r.status === 'DUPLICATE')) ||
+      (filter === 'Waiting' &&
+        (r.status === 'PENDING' || r.status === 'SYNCING')) ||
+      (filter === 'Rejected' && r.status === 'REJECTED'),
+  );
+  const sendable = rows.filter(
+    (r) => r.status === 'PENDING' || r.status === 'REJECTED',
+  ).length;
   const [busy, setBusy] = useState(false);
   const [summary, setSummary] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -37,13 +75,17 @@ export default function OutboxScreen() {
     setSummary(null);
     try {
       const result = await syncOutboxNow();
-      const accepted = result.results.filter((r) => r.status === 'ACCEPTED').length;
+      const accepted = result.results.filter(
+        (r) => r.status === 'ACCEPTED',
+      ).length;
       const dup = result.results.filter((r) => r.status === 'DUPLICATE').length;
-      const rejected = result.results.filter((r) => r.status === 'REJECTED').length;
+      const rejected = result.results.filter(
+        (r) => r.status === 'REJECTED',
+      ).length;
       setSummary(
         result.sent === 0
-          ? 'Nothing to sync'
-          : `Sent ${result.sent}: ${accepted} ACCEPTED, ${dup} DUPLICATE, ${rejected} REJECTED`,
+          ? 'Nothing was waiting to send.'
+          : `Sent ${result.sent}: ${accepted} accepted, ${dup} already on record, ${rejected} rejected.`,
       );
       await refresh();
     } catch (e) {
@@ -55,149 +97,126 @@ export default function OutboxScreen() {
   }
 
   return (
-    <View style={styles.root}>
-      <Text style={styles.disclaimer}>{DEVICE_TIME_DISCLAIMER}</Text>
-      <View style={styles.toolbar}>
-        <Text style={styles.count}>{rows.length} events</Text>
-        <Pressable
-          style={[styles.syncBtn, (!online || busy) && styles.disabled]}
-          onPress={() => void onSync()}
-          disabled={!online || busy}
-        >
-          {busy ? (
-            <ActivityIndicator color="#fff" />
-          ) : (
-            <Text style={styles.syncText}>Sync Now</Text>
-          )}
-        </Pressable>
-      </View>
-      {summary ? <Text style={styles.ok}>{summary}</Text> : null}
-      {error ? <Text style={styles.error}>{error}</Text> : null}
-      {!online ? (
-        <Text style={styles.warn}>Offline — Sync Now disabled until network returns.</Text>
-      ) : null}
-
+    <Screen scroll={false}>
       <FlatList
-        data={rows}
+        data={visible}
         keyExtractor={(item) => String(item.id)}
-        contentContainerStyle={{ gap: 8, paddingBottom: 24 }}
+        contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 32 }}
+        ListHeaderComponent={
+          <View style={{ gap: 12 }}>
+            <Banner icon="cloud-upload-outline" text={DEVICE_TIME_DISCLAIMER} />
+            <Button
+              label={
+                online
+                  ? `Send ${sendable} saved event${sendable === 1 ? '' : 's'}`
+                  : 'Waiting for a connection'
+              }
+              icon="cloud-upload-outline"
+              busy={busy}
+              disabled={!online || sendable === 0}
+              onPress={() => void onSync()}
+            />
+            {summary ? (
+              <Banner tone="ok" icon="checkmark-circle" text={summary} />
+            ) : null}
+            {error ? (
+              <Banner tone="error" icon="alert-circle" text={error} />
+            ) : null}
+            {!online ? (
+              <Banner
+                tone="warn"
+                icon="cloud-offline-outline"
+                text="You are offline. Saved events stay on this phone until you can send them."
+              />
+            ) : null}
+            <Section title="Event history" icon="layers-outline" />
+            <Choices>
+              {groups.map((g) => (
+                <Choice
+                  key={g}
+                  label={g}
+                  active={g === filter}
+                  onPress={() => setFilter(g)}
+                />
+              ))}
+            </Choices>
+          </View>
+        }
         ListEmptyComponent={
-          <Text style={styles.empty}>
-            No outbox events yet. Queue clock-in, alertness, or patrol from Duty.
-          </Text>
+          <Empty
+            icon="file-tray-outline"
+            title={
+              filter === 'All'
+                ? 'Nothing saved yet'
+                : 'No ' + filter.toLowerCase() + ' events'
+            }
+            body="Clock in, confirm alertness, or scan a patrol. Those events wait here until you send them."
+          />
         }
         renderItem={({ item }) => (
-          <View style={styles.row}>
-            <View style={styles.rowTop}>
-              <View style={[styles.typeBadge, typeBadgeStyle(item.eventType)]}>
-                <Text style={styles.typeBadgeText}>{item.eventType}</Text>
-              </View>
-              <Text style={[styles.status, statusColor(item.status)]}>
-                {item.status}
+          <Card>
+            <View
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}
+            >
+              <Ionicons
+                name={EVENT_ICON[item.eventType]}
+                size={18}
+                color={colors.accentInk}
+              />
+              <Text style={{ flex: 1, color: colors.ink, fontWeight: '700' }}>
+                {EVENT_LABEL[item.eventType]}
+              </Text>
+              <Text
+                style={{
+                  color: statusColor(item.status),
+                  fontWeight: '700',
+                  fontSize: 12,
+                }}
+              >
+                {statusLabel(item.status)}
               </Text>
             </View>
-            <Text style={styles.id}>{item.clientEventId}</Text>
-            <Text style={styles.meta}>
-              deviceTime {item.deviceTime} (audit only)
+            <Text style={{ color: colors.muted, fontSize: 12 }}>
+              Recorded {new Date(item.deviceTime).toLocaleString()}
             </Text>
-            {item.serverId ? (
-              <Text style={styles.meta}>serverId {item.serverId}</Text>
-            ) : null}
             {item.serverMessage ? (
-              <Text style={styles.meta}>{item.serverMessage}</Text>
+              <Text style={{ color: colors.muted, fontSize: 12 }}>
+                {item.serverMessage}
+              </Text>
             ) : null}
-          </View>
+          </Card>
         )}
       />
-    </View>
+    </Screen>
   );
 }
 
-function typeBadgeStyle(type: FieldEventType) {
-  switch (type) {
-    case 'CLOCK_IN':
-      return { backgroundColor: '#d6eaf8' };
-    case 'CLOCK_OUT':
-      return { backgroundColor: '#f5e6d3' };
-    case 'ALERTNESS_CONFIRM':
-      return { backgroundColor: '#e2f0d9' };
-    case 'PATROL_SCAN':
-      return { backgroundColor: '#efe2f7' };
-    default:
-      return { backgroundColor: '#e8eef4' };
-  }
-}
-
-function statusColor(status: string) {
+function statusLabel(status: OutboxStatus): string {
   switch (status) {
     case 'ACCEPTED':
-      return { color: '#1b6b3a' };
+      return 'Sent';
     case 'DUPLICATE':
-      return { color: '#8a6d00' };
+      return 'Already sent';
     case 'REJECTED':
-      return { color: '#b3261e' };
+      return 'Rejected';
     case 'SYNCING':
-      return { color: '#0b57d0' };
+      return 'Sending';
     default:
-      return { color: '#445566' };
+      return 'Waiting';
   }
 }
 
-const styles = StyleSheet.create({
-  root: { flex: 1, padding: 16, gap: 10 },
-  disclaimer: {
-    color: '#6a7a8a',
-    fontSize: 12,
-    lineHeight: 17,
-    backgroundColor: '#e8eef4',
-    padding: 10,
-    borderRadius: 8,
-  },
-  toolbar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  count: { fontWeight: '600', color: '#334455' },
-  syncBtn: {
-    backgroundColor: '#0f2744',
-    borderRadius: 8,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    minWidth: 110,
-    alignItems: 'center',
-  },
-  syncText: { color: '#fff', fontWeight: '700' },
-  disabled: { opacity: 0.5 },
-  ok: { color: '#1b6b3a' },
-  error: { color: '#b3261e' },
-  warn: { color: '#8a6d00' },
-  empty: { color: '#778899', marginTop: 24, textAlign: 'center' },
-  row: {
-    backgroundColor: '#fff',
-    borderRadius: 8,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: '#d9e2ec',
-    gap: 4,
-  },
-  rowTop: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  typeBadge: {
-    borderRadius: 6,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-  },
-  typeBadgeText: {
-    fontWeight: '800',
-    fontSize: 11,
-    color: '#0f2744',
-    letterSpacing: 0.3,
-  },
-  status: { fontWeight: '700', fontSize: 12 },
-  id: { fontSize: 11, color: '#556677', fontFamily: 'Courier' },
-  meta: { fontSize: 12, color: '#667788' },
-});
+function statusColor(status: OutboxStatus): string {
+  switch (status) {
+    case 'ACCEPTED':
+      return colors.ok;
+    case 'DUPLICATE':
+      return colors.warn;
+    case 'REJECTED':
+      return colors.danger;
+    case 'SYNCING':
+      return '#0B57D0';
+    default:
+      return colors.muted;
+  }
+}

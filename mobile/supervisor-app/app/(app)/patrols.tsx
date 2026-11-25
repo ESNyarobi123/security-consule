@@ -1,13 +1,5 @@
 import { useCallback, useState } from 'react';
-import {
-  ActivityIndicator,
-  FlatList,
-  Pressable,
-  RefreshControl,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { ActivityIndicator, FlatList, RefreshControl, Text, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { useOnline } from '@/hooks/useOnline';
 import { useSiteDuty } from '@/hooks/useSiteDuty';
@@ -19,10 +11,8 @@ import {
   type PatrolRoute,
   type PatrolScan,
 } from '@/services/patrols';
-
-type Row =
-  | { kind: 'route'; route: PatrolRoute }
-  | { kind: 'scan'; scan: PatrolScan };
+import { colors } from '@/ui/theme';
+import { Banner, Button, Card, Choice, Choices, Empty, Section, StatusPill } from '@/ui/ui';
 
 export default function PatrolsScreen() {
   const online = useOnline();
@@ -30,6 +20,7 @@ export default function PatrolsScreen() {
   const [routes, setRoutes] = useState<PatrolRoute[]>([]);
   const [scans, setScans] = useState<PatrolScan[]>([]);
   const [names, setNames] = useState<Record<string, string>>({});
+  const [board, setBoard] = useState<'routes' | 'scans'>('routes');
   const [busy, setBusy] = useState(false);
   const [acting, setActing] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -74,117 +65,103 @@ export default function PatrolsScreen() {
     }
   }
 
-  const rows: Row[] = [
-    ...routes.map((route) => ({ kind: 'route' as const, route })),
-    ...scans.map((scan) => ({ kind: 'scan' as const, scan })),
-  ];
+  const data: Array<
+    | { kind: 'route'; item: PatrolRoute }
+    | { kind: 'scan'; item: PatrolScan }
+  > =
+    board === 'routes'
+      ? routes.map((item) => ({ kind: 'route', item }))
+      : scans.map((item) => ({ kind: 'scan', item }));
 
   return (
-    <View style={styles.root}>
-      {!online ? (
-        <Text style={styles.warn}>Offline — mark missed disabled.</Text>
-      ) : null}
-      <Text style={styles.hint}>
-        Today’s route coverage and SLA. Recent scans below. No map / QR on this
-        app.
-      </Text>
-      {error ? <Text style={styles.error}>{error}</Text> : null}
-      {busy && rows.length === 0 ? (
-        <ActivityIndicator color="#0f2744" style={{ marginTop: 24 }} />
-      ) : (
-        <FlatList
-          data={rows}
-          keyExtractor={(item) =>
-            item.kind === 'route' ? `r-${item.route.id}` : `s-${item.scan.id}`
-          }
-          refreshControl={
-            <RefreshControl
-              refreshing={busy}
-              onRefresh={() => void load()}
-              tintColor="#0f2744"
+    <FlatList
+      style={{ flex: 1, backgroundColor: colors.canvas }}
+      contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 28 }}
+      data={data}
+      keyExtractor={(row) => `${row.kind}-${row.item.id}`}
+      refreshControl={
+        <RefreshControl refreshing={busy} onRefresh={() => void load()} tintColor={colors.navy} />
+      }
+      ListHeaderComponent={
+        <View style={{ gap: 12 }}>
+          <Banner
+            icon="map-outline"
+            text="Today's route coverage and SLA. This phone does not show a map or scan a checkpoint."
+          />
+          {!online ? (
+            <Banner tone="warn" icon="cloud-offline-outline" text="Offline — mark missed is closed." />
+          ) : null}
+          {error ? <Banner tone="error" icon="alert-circle" text={error} /> : null}
+          <Section title="Patrol board" icon="walk-outline" />
+          <Choices>
+            <Choice
+              label={`Routes ${routes.length}`}
+              icon="git-branch-outline"
+              active={board === 'routes'}
+              onPress={() => setBoard('routes')}
             />
-          }
-          ListEmptyComponent={
-            <Text style={styles.empty}>No patrol routes or scans.</Text>
-          }
-          renderItem={({ item }) => {
-            if (item.kind === 'route') {
-              const r = item.route;
-              const late = r.slaStatus === 'LATE' || r.slaStatus === 'MISSED';
-              return (
-                <View style={styles.row}>
-                  <Text style={styles.cat}>Route</Text>
-                  <Text style={styles.name}>{r.name}</Text>
-                  <Text style={[styles.meta, late && styles.hot]}>
-                    {r.coverageStatus ?? '—'} · SLA {r.slaStatus ?? '—'} ·{' '}
-                    {r.scannedToday ?? 0}/{r.checkpointCount ?? 0} today
-                  </Text>
-                  {late ? (
-                    <Pressable
-                      style={[
-                        styles.btn,
-                        (!online || acting === r.id) && styles.disabled,
-                      ]}
-                      disabled={!online || acting === r.id}
-                      onPress={() => void onMissed(r.id)}
-                    >
-                      <Text style={styles.btnText}>
-                        {acting === r.id ? '…' : 'Mark missed'}
-                      </Text>
-                    </Pressable>
-                  ) : null}
-                </View>
-              );
-            }
-            const s = item.scan;
-            const label = names[s.guardId] ?? s.guardId.slice(0, 8);
-            return (
-              <View style={styles.row}>
-                <Text style={styles.cat}>Scan</Text>
-                <Text style={styles.name}>
-                  {s.checkpointCode ?? s.checkpointName ?? 'Checkpoint'}
-                </Text>
-                <Text style={styles.meta}>
-                  {label} · {new Date(s.scannedAt).toLocaleString()}
-                </Text>
+            <Choice
+              label={`Scans ${scans.length}`}
+              icon="qr-code-outline"
+              active={board === 'scans'}
+              onPress={() => setBoard('scans')}
+            />
+          </Choices>
+          {busy && data.length === 0 ? <ActivityIndicator color={colors.navy} /> : null}
+        </View>
+      }
+      ListEmptyComponent={
+        busy ? null : (
+          <Card>
+            <Empty
+              icon="walk-outline"
+              title={board === 'routes' ? 'No routes for this site' : 'No scans yet today'}
+            />
+          </Card>
+        )
+      }
+      renderItem={({ item: row }) => {
+        if (row.kind === 'route') {
+          const route = row.item;
+          const late = route.slaStatus === 'LATE' || route.slaStatus === 'MISSED';
+          return (
+            <Card>
+              <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+                <StatusPill value={route.coverageStatus ?? 'Not started'} />
+                <StatusPill value={route.slaStatus ?? 'OK'} />
               </View>
-            );
-          }}
-        />
-      )}
-    </View>
+              <Text style={{ color: colors.ink, fontSize: 16, fontWeight: '700' }}>
+                {route.name}
+              </Text>
+              <Text style={{ color: colors.muted, fontSize: 13 }}>
+                {route.scannedToday ?? 0}/{route.checkpointCount ?? 0} checkpoints today
+              </Text>
+              {late ? (
+                <Button
+                  label="Mark missed"
+                  icon="alert-outline"
+                  tone="danger"
+                  disabled={!online}
+                  busy={acting === route.id}
+                  onPress={() => void onMissed(route.id)}
+                />
+              ) : null}
+            </Card>
+          );
+        }
+        const scan = row.item;
+        return (
+          <Card>
+            <Text style={{ color: colors.ink, fontSize: 16, fontWeight: '700' }}>
+              {scan.checkpointCode ?? scan.checkpointName ?? 'Checkpoint'}
+            </Text>
+            <Text style={{ color: colors.muted, fontSize: 13 }}>
+              {names[scan.guardId] ?? scan.guardId.slice(0, 8)} ·{' '}
+              {new Date(scan.scannedAt).toLocaleString()}
+            </Text>
+          </Card>
+        );
+      }}
+    />
   );
 }
-
-const styles = StyleSheet.create({
-  root: { flex: 1, padding: 16 },
-  hint: { color: '#667788', fontSize: 12, marginBottom: 8 },
-  warn: { color: '#8a5a00', marginBottom: 8 },
-  error: { color: '#b3261e', marginBottom: 8 },
-  empty: { color: '#667788', marginTop: 24, textAlign: 'center' },
-  row: {
-    borderBottomWidth: 1,
-    borderBottomColor: '#d9e2ec',
-    paddingVertical: 12,
-    gap: 4,
-  },
-  cat: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#667788',
-    textTransform: 'uppercase',
-  },
-  name: { fontWeight: '700', color: '#0f2744', fontSize: 16 },
-  meta: { color: '#556677', fontSize: 13 },
-  hot: { color: '#c62828', fontWeight: '700' },
-  btn: {
-    alignSelf: 'flex-start',
-    marginTop: 6,
-    backgroundColor: '#0f2744',
-    borderRadius: 6,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-  },
-  btnText: { color: '#fff', fontWeight: '700', fontSize: 13 },
-  disabled: { opacity: 0.45 },
-});

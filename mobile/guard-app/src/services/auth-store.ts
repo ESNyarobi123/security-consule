@@ -16,6 +16,32 @@ export async function getAccessToken(): Promise<string | null> {
   return SecureStore.getItemAsync(ACCESS_TOKEN_KEY);
 }
 
+export async function getRefreshToken(): Promise<string | null> {
+  return SecureStore.getItemAsync(REFRESH_TOKEN_KEY);
+}
+
+/** Replace the token pair without touching the stored profile. */
+export async function updateTokens(
+  accessToken: string,
+  refreshToken: string,
+): Promise<void> {
+  await SecureStore.setItemAsync(ACCESS_TOKEN_KEY, accessToken);
+  await SecureStore.setItemAsync(REFRESH_TOKEN_KEY, refreshToken);
+}
+
+const sessionListeners = new Set<() => void>();
+
+/** Fired when the refresh token itself is rejected and the session is cleared. */
+export function onSessionInvalid(listener: () => void): () => void {
+  sessionListeners.add(listener);
+  return () => sessionListeners.delete(listener);
+}
+
+export async function invalidateSession(): Promise<void> {
+  await clearSession();
+  sessionListeners.forEach((listener) => listener());
+}
+
 export async function setSession(params: {
   accessToken: string;
   refreshToken: string;

@@ -21,7 +21,7 @@ npm run typecheck
 npm run e2e:field-sync    # API E2E against core-api :4001 (needs seed + running API)
 ```
 
-Default login: `guard1@highlink.co.tz` / `ChangeMe123!`  
+Default login: `guard1@highlink.co.tz` / `<seeded-dev-password — weka kwenye env, usiweke literal hapa>`  
 Demo site: `SITE-WAREHOUSE-A` · Demo GPS: `-6.7924, 39.2083`
 
 ### Offline-first outbox
@@ -49,7 +49,7 @@ npm run typecheck
 npm run e2e:gate-verify   # API E2E: approve → ALLOWED → DENIED_* (needs seed + core-api :4001)
 ```
 
-Default login: `gate1@highlink.co.tz` / `ChangeMe123!` (fallback: `admin@highlink.co.tz` if seed has no gate1)  
+Default login: `gate1@highlink.co.tz` / `<seeded-dev-password — weka kwenye env, usiweke literal hapa>` (fallback: `admin@highlink.co.tz` if seed has no gate1)  
 Demo site: `SITE-WAREHOUSE-A` · Gates: `GATE-MAIN` | `GATE-VEHICLE`
 
 ### Online-only verify

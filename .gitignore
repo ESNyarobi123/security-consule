@@ -36,3 +36,4 @@ backend/prisma/*.db
 *.p8
 *.p12
 *.mobileprovision
+mobile/.signing/

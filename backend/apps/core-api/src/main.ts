@@ -7,6 +7,7 @@ import {
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import multipart from '@fastify/multipart';
 import {
+  assertStrongJwtSecret,
   HttpExceptionFilter,
   OrgContextInterceptor,
   PrismaService,
@@ -15,6 +16,8 @@ import {
 import { AppModule } from './app.module';
 
 async function bootstrap() {
+  // Fail fast rather than boot with a missing/default (forgeable) token secret.
+  assertStrongJwtSecret();
   const app = await NestFactory.create<NestFastifyApplication>(
     AppModule,
     // 5MB docs + multipart overhead (fields). Was 4MB — larger uploads

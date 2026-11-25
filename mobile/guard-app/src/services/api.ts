@@ -1,5 +1,10 @@
 import { getApiBase } from '@/constants/config';
-import { getAccessToken } from '@/services/auth-store';
+import {
+  getAccessToken,
+  getRefreshToken,
+  invalidateSession,
+  updateTokens,
+} from '@/services/auth-store';
 
 export type ApiEnvelope<T> = {
   success: boolean;
@@ -25,35 +30,78 @@ type RequestOptions = {
   auth?: boolean;
 };
 
-export async function apiRequest<T>(
+let refreshInflight: Promise<string | null> | null = null;
+
+/** One shared refresh, same idea as the web portals: a 401 retries once. */
+async function refreshAccessToken(): Promise<string | null> {
+  if (refreshInflight) return refreshInflight;
+  refreshInflight = (async () => {
+    try {
+      const refreshToken = await getRefreshToken();
+      if (!refreshToken) return null;
+      const res = await fetch(`${getApiBase()}/auth/refresh`, {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ refreshToken }),
+      });
+      const json = (await res.json().catch(() => null)) as {
+        data?: { accessToken?: string; refreshToken?: string };
+        accessToken?: string;
+        refreshToken?: string;
+      } | null;
+      const data = json?.data ?? json;
+      if (!res.ok || !data?.accessToken) return null;
+      await updateTokens(data.accessToken, data.refreshToken ?? refreshToken);
+      return data.accessToken;
+    } catch {
+      return null;
+    } finally {
+      refreshInflight = null;
+    }
+  })();
+  return refreshInflight;
+}
+
+function errorMessage(json: unknown, status: number): string {
+  if (json && typeof json === 'object') {
+    const body = json as {
+      message?: unknown;
+      error?: { message?: unknown; code?: unknown };
+    };
+    if (typeof body.message === 'string' && body.message.trim()) {
+      return body.message;
+    }
+    if (Array.isArray(body.message) && body.message.length) {
+      return body.message.map(String).join(', ');
+    }
+    const nested = body.error?.message;
+    if (typeof nested === 'string' && nested.trim()) return nested;
+    const code = body.error?.code;
+    if (typeof code === 'string' && code.trim()) return code;
+  }
+  return `HTTP ${status}`;
+}
+
+async function send(
   path: string,
-  options: RequestOptions = {},
-): Promise<T> {
-  const { method = 'GET', body, auth = true } = options;
-  let token = options.token;
-  if (auth && token === undefined) {
-    token = await getAccessToken();
-  }
-
-  const headers: Record<string, string> = {
-    Accept: 'application/json',
-  };
-  if (body !== undefined) {
-    headers['Content-Type'] = 'application/json';
-  }
-  if (auth && token) {
-    headers.Authorization = `Bearer ${token}`;
-  }
-
+  options: RequestOptions,
+  token: string | null,
+): Promise<{ res: Response; json: unknown }> {
+  const { method = 'GET', body } = options;
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (token) headers.Authorization = `Bearer ${token}`;
   const url = `${getApiBase()}${path.startsWith('/') ? path : `/${path}`}`;
   const res = await fetch(url, {
     method,
     headers,
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
-
-  let json: unknown = null;
   const text = await res.text();
+  let json: unknown = null;
   if (text) {
     try {
       json = JSON.parse(text);
@@ -61,16 +109,32 @@ export async function apiRequest<T>(
       json = text;
     }
   }
+  return { res, json };
+}
+
+export async function apiRequest<T>(
+  path: string,
+  options: RequestOptions = {},
+): Promise<T> {
+  const { auth = true } = options;
+  let token = options.token;
+  if (auth && token === undefined) {
+    token = await getAccessToken();
+  }
+
+  let { res, json } = await send(path, options, auth ? (token ?? null) : null);
+
+  if (res.status === 401 && auth && options.token === undefined) {
+    const next = await refreshAccessToken();
+    if (next) {
+      ({ res, json } = await send(path, options, next));
+    } else {
+      await invalidateSession();
+    }
+  }
 
   if (!res.ok) {
-    const msg =
-      typeof json === 'object' &&
-      json &&
-      'message' in json &&
-      typeof (json as { message: unknown }).message === 'string'
-        ? (json as { message: string }).message
-        : `HTTP ${res.status}`;
-    throw new ApiError(msg, res.status, json);
+    throw new ApiError(errorMessage(json, res.status), res.status, json);
   }
 
   if (

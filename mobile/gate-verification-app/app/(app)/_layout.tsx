@@ -1,10 +1,12 @@
-import { Redirect, Stack } from 'expo-router';
+import { Redirect, Tabs } from 'expo-router';
 import { ActivityIndicator, View } from 'react-native';
 import { DutyProvider } from '@/hooks/useDuty';
 import { useAuth } from '@/hooks/useAuth';
+import { colors } from '@/ui/theme';
+import { GateHeader, GateTabBar } from '@/ui/shell';
 
 export default function AppLayout() {
-  const { ready, token } = useAuth();
+  const { ready, token, user } = useAuth();
 
   if (!ready) {
     return (
@@ -13,10 +15,10 @@ export default function AppLayout() {
           flex: 1,
           justifyContent: 'center',
           alignItems: 'center',
-          backgroundColor: '#f2f5f8',
+          backgroundColor: colors.navy,
         }}
       >
-        <ActivityIndicator color="#0f2744" />
+        <ActivityIndicator color={colors.accent} />
       </View>
     );
   }
@@ -27,18 +29,34 @@ export default function AppLayout() {
 
   return (
     <DutyProvider>
-      <Stack
-        screenOptions={{
-          headerStyle: { backgroundColor: '#0f2744' },
-          headerTintColor: '#f4f7fb',
-          headerTitleStyle: { fontWeight: '600' },
-          contentStyle: { backgroundColor: '#f2f5f8' },
-        }}
+      <Tabs
+        screenOptions={({ route }) => ({
+          title: TITLES[route.name] ?? route.name,
+          header: ({ options }) => (
+            <GateHeader
+              title={String(options.title ?? route.name)}
+              showBack={route.name === 'result'}
+              detail={route.name === 'result' ? null : user?.fullName}
+            />
+          ),
+          sceneStyle: { backgroundColor: colors.canvas },
+        })}
+        tabBar={(props) => <GateTabBar {...props} />}
       >
-        <Stack.Screen name="index" options={{ title: 'Duty' }} />
-        <Stack.Screen name="verify" options={{ title: 'Gate punch' }} />
-        <Stack.Screen name="result" options={{ title: 'Result', headerBackVisible: false }} />
-      </Stack>
+        <Tabs.Screen name="index" />
+        <Tabs.Screen name="verify" />
+        <Tabs.Screen name="register" />
+        <Tabs.Screen name="more" />
+        <Tabs.Screen name="result" options={{ href: null }} />
+      </Tabs>
     </DutyProvider>
   );
 }
+
+const TITLES: Record<string, string> = {
+  index: 'Duty',
+  verify: 'Check',
+  register: 'Log',
+  more: 'More',
+  result: 'Result',
+};

@@ -1,16 +1,11 @@
 import { useCallback, useState } from 'react';
-import {
-  ActivityIndicator,
-  FlatList,
-  RefreshControl,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { ActivityIndicator, FlatList, RefreshControl, Text, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { useSiteDuty } from '@/hooks/useSiteDuty';
 import { guardNameMap, listGuards } from '@/services/guards';
 import { listDeployments, type Deployment } from '@/services/operations';
+import { colors } from '@/ui/theme';
+import { Banner, Card, Empty, IconBadge, Section, StatusPill } from '@/ui/ui';
 
 export default function SuperviseScreen() {
   const { site } = useSiteDuty();
@@ -29,9 +24,7 @@ export default function SuperviseScreen() {
         listGuards().catch(() => []),
       ]);
       setRows(
-        deployments.filter(
-          (d) => d.siteId === site.id && d.status === 'ACTIVE',
-        ),
+        deployments.filter((d) => d.siteId === site.id && d.status === 'ACTIVE'),
       );
       setNames(guardNameMap(guards));
     } catch (e) {
@@ -48,61 +41,49 @@ export default function SuperviseScreen() {
   );
 
   return (
-    <View style={styles.root}>
-      <Text style={styles.hint}>
-        ACTIVE deployments at the selected site. Guard roster names come from
-        GET /guards (org-wide; site filter is the deployment list). Escalate
-        alerts from Field alerts.
-      </Text>
-      {error ? <Text style={styles.error}>{error}</Text> : null}
-      {busy && rows.length === 0 ? (
-        <ActivityIndicator color="#0f2744" style={{ marginTop: 24 }} />
-      ) : (
-        <FlatList
-          data={rows}
-          keyExtractor={(item) => item.id}
-          refreshControl={
-            <RefreshControl
-              refreshing={busy}
-              onRefresh={() => void load()}
-              tintColor="#0f2744"
-            />
-          }
-          ListEmptyComponent={
-            <Text style={styles.empty}>No ACTIVE deployments at this site.</Text>
-          }
-          renderItem={({ item }) => {
-            const label = names[item.guardId] ?? item.guardId.slice(0, 8);
-            return (
-              <View style={styles.row}>
-                <Text style={styles.name}>{label}</Text>
-                <Text style={styles.meta}>
-                  {item.status}
-                  {item.contractNumber ? ` · ${item.contractNumber}` : ''}
-                </Text>
-                <Text style={styles.meta}>
-                  From {new Date(item.startDate).toLocaleDateString()}
-                </Text>
-              </View>
-            );
-          }}
-        />
+    <FlatList
+      style={{ flex: 1, backgroundColor: colors.canvas }}
+      contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 28 }}
+      data={rows}
+      keyExtractor={(item) => item.id}
+      refreshControl={
+        <RefreshControl refreshing={busy} onRefresh={() => void load()} tintColor={colors.navy} />
+      }
+      ListHeaderComponent={
+        <View style={{ gap: 12 }}>
+          <Banner
+            icon="people-outline"
+            text="Guards with an active deployment at this site. Escalation stays on the Alerts tab."
+          />
+          {error ? <Banner tone="error" icon="alert-circle" text={error} /> : null}
+          <Section title="On post" icon="shield-checkmark-outline" />
+          {busy && rows.length === 0 ? <ActivityIndicator color={colors.navy} /> : null}
+        </View>
+      }
+      ListEmptyComponent={
+        busy ? null : (
+          <Card>
+            <Empty icon="people-outline" title="No active deployment at this site" />
+          </Card>
+        )
+      }
+      renderItem={({ item }) => (
+        <Card>
+          <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
+            <IconBadge name="person-outline" />
+            <View style={{ flex: 1, gap: 4 }}>
+              <Text style={{ color: colors.ink, fontSize: 16, fontWeight: '700' }}>
+                {names[item.guardId] ?? item.guardId.slice(0, 8)}
+              </Text>
+              <StatusPill value={item.status} />
+              <Text style={{ color: colors.muted, fontSize: 13 }}>
+                From {new Date(item.startDate).toLocaleDateString()}
+                {item.contractNumber ? ` · ${item.contractNumber}` : ''}
+              </Text>
+            </View>
+          </View>
+        </Card>
       )}
-    </View>
+    />
   );
 }
-
-const styles = StyleSheet.create({
-  root: { flex: 1, padding: 16 },
-  hint: { color: '#667788', fontSize: 12, marginBottom: 8 },
-  error: { color: '#b3261e', marginBottom: 8 },
-  empty: { color: '#667788', marginTop: 24, textAlign: 'center' },
-  row: {
-    borderBottomWidth: 1,
-    borderBottomColor: '#d9e2ec',
-    paddingVertical: 12,
-    gap: 4,
-  },
-  name: { fontWeight: '700', color: '#0f2744', fontSize: 16 },
-  meta: { color: '#556677', fontSize: 13 },
-});

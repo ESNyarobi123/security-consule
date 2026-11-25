@@ -1,14 +1,5 @@
 import { useCallback, useState } from 'react';
-import {
-  ActivityIndicator,
-  FlatList,
-  Pressable,
-  RefreshControl,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { ActivityIndicator, FlatList, RefreshControl, Text, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { useOnline } from '@/hooks/useOnline';
 import { useSiteDuty } from '@/hooks/useSiteDuty';
@@ -19,6 +10,8 @@ import {
   type AlertnessCheck,
 } from '@/services/alertness';
 import { guardNameMap, listGuards } from '@/services/guards';
+import { colors } from '@/ui/theme';
+import { Banner, Button, Card, Choice, Choices, Empty, Field, Section, StatusPill } from '@/ui/ui';
 
 export default function AlertnessScreen() {
   const online = useOnline();
@@ -26,6 +19,7 @@ export default function AlertnessScreen() {
   const [pending, setPending] = useState<AlertnessCheck[]>([]);
   const [history, setHistory] = useState<AlertnessCheck[]>([]);
   const [names, setNames] = useState<Record<string, string>>({});
+  const [board, setBoard] = useState<'pending' | 'history'>('pending');
   const [remarks, setRemarks] = useState('');
   const [busy, setBusy] = useState(false);
   const [acting, setActing] = useState<string | null>(null);
@@ -72,117 +66,92 @@ export default function AlertnessScreen() {
     }
   }
 
-  const rows = [
-    ...pending.map((r) => ({ ...r, _kind: 'pending' as const })),
-    ...history.map((r) => ({ ...r, _kind: 'history' as const })),
-  ];
+  const rows = board === 'pending' ? pending : history;
 
   return (
-    <View style={styles.root}>
-      {!online ? (
-        <Text style={styles.warn}>Offline — mark missed disabled.</Text>
-      ) : null}
-      <Text style={styles.hint}>
-        Monitor scheduled confirmations. Past-due can be marked missed with a
-        supervisor note.
-      </Text>
-      <TextInput
-        style={styles.input}
-        placeholder="Optional remarks when marking missed"
-        value={remarks}
-        onChangeText={setRemarks}
-      />
-      {error ? <Text style={styles.error}>{error}</Text> : null}
-      {busy && rows.length === 0 ? (
-        <ActivityIndicator color="#0f2744" style={{ marginTop: 24 }} />
-      ) : (
-        <FlatList
-          data={rows}
-          keyExtractor={(item) => `${item._kind}-${item.id}`}
-          refreshControl={
-            <RefreshControl
-              refreshing={busy}
-              onRefresh={() => void load()}
-              tintColor="#0f2744"
+    <FlatList
+      style={{ flex: 1, backgroundColor: colors.canvas }}
+      contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 28 }}
+      data={rows}
+      keyExtractor={(item) => item.id}
+      refreshControl={
+        <RefreshControl refreshing={busy} onRefresh={() => void load()} tintColor={colors.navy} />
+      }
+      ListHeaderComponent={
+        <View style={{ gap: 12 }}>
+          <Banner
+            icon="pulse-outline"
+            text="Scheduled duty checks. A past-due check can be marked missed, with a note the branch can read."
+          />
+          {!online ? (
+            <Banner tone="warn" icon="cloud-offline-outline" text="Offline — mark missed is closed." />
+          ) : null}
+          {error ? <Banner tone="error" icon="alert-circle" text={error} /> : null}
+          <Section title="Checks" icon="timer-outline" />
+          <Choices>
+            <Choice
+              label={`Pending ${pending.length}`}
+              icon="hourglass-outline"
+              active={board === 'pending'}
+              onPress={() => setBoard('pending')}
             />
-          }
-          ListEmptyComponent={
-            <Text style={styles.empty}>No alertness checks for this site.</Text>
-          }
-          renderItem={({ item }) => {
-            const label =
-              names[item.guardId] ||
-              item.employeeNumber ||
-              item.guardId.slice(0, 8);
-            const when = new Date(item.scheduledAt).toLocaleString();
-            return (
-              <View style={styles.row}>
-                <Text style={styles.status}>
-                  {item._kind === 'pending' ? 'SCHEDULED' : item.status}
-                  {item.pastDue ? ' · PAST DUE' : ''}
-                </Text>
-                <Text style={styles.name}>{label}</Text>
-                <Text style={styles.meta}>{when}</Text>
-                {item._kind === 'pending' ? (
-                  <Pressable
-                    style={[
-                      styles.btn,
-                      (!online || acting === item.id) && styles.disabled,
-                    ]}
-                    disabled={!online || acting === item.id}
-                    onPress={() => void onMissed(item.id)}
-                  >
-                    <Text style={styles.btnText}>
-                      {acting === item.id ? '…' : 'Mark missed'}
-                    </Text>
-                  </Pressable>
-                ) : null}
-              </View>
-            );
-          }}
-        />
-      )}
-    </View>
+            <Choice
+              label={`History ${history.length}`}
+              icon="time-outline"
+              active={board === 'history'}
+              onPress={() => setBoard('history')}
+            />
+          </Choices>
+          {board === 'pending' ? (
+            <Field
+              icon="create-outline"
+              placeholder="Optional note when marking missed"
+              value={remarks}
+              onChangeText={setRemarks}
+            />
+          ) : null}
+          {busy && rows.length === 0 ? <ActivityIndicator color={colors.navy} /> : null}
+        </View>
+      }
+      ListEmptyComponent={
+        busy ? null : (
+          <Card>
+            <Empty
+              icon="pulse-outline"
+              title={board === 'pending' ? 'No checks waiting' : 'No history yet'}
+            />
+          </Card>
+        )
+      }
+      renderItem={({ item }) => {
+        const label =
+          names[item.guardId] || item.employeeNumber || item.guardId.slice(0, 8);
+        return (
+          <Card>
+            <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+              <StatusPill value={board === 'pending' ? 'Scheduled' : item.status} />
+              {item.pastDue ? <StatusPill value="Past due" /> : null}
+            </View>
+            <Text style={{ color: colors.ink, fontSize: 16, fontWeight: '700' }}>{label}</Text>
+            <Text style={{ color: colors.muted, fontSize: 13 }}>
+              {new Date(item.scheduledAt).toLocaleString()}
+            </Text>
+            {item.supervisorRemarks ? (
+              <Text style={{ color: colors.ink, fontSize: 13 }}>{item.supervisorRemarks}</Text>
+            ) : null}
+            {board === 'pending' ? (
+              <Button
+                label="Mark missed"
+                icon="close-circle-outline"
+                tone="danger"
+                disabled={!online}
+                busy={acting === item.id}
+                onPress={() => void onMissed(item.id)}
+              />
+            ) : null}
+          </Card>
+        );
+      }}
+    />
   );
 }
-
-const styles = StyleSheet.create({
-  root: { flex: 1, padding: 16 },
-  hint: { color: '#667788', fontSize: 12, marginBottom: 8 },
-  warn: { color: '#8a5a00', marginBottom: 8 },
-  error: { color: '#b3261e', marginBottom: 8 },
-  empty: { color: '#667788', marginTop: 24, textAlign: 'center' },
-  input: {
-    borderWidth: 1,
-    borderColor: '#c5d0dc',
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    marginBottom: 8,
-    backgroundColor: '#fff',
-  },
-  row: {
-    borderBottomWidth: 1,
-    borderBottomColor: '#d9e2ec',
-    paddingVertical: 12,
-    gap: 4,
-  },
-  status: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#667788',
-    textTransform: 'uppercase',
-  },
-  name: { fontWeight: '700', color: '#0f2744', fontSize: 16 },
-  meta: { color: '#556677', fontSize: 13 },
-  btn: {
-    alignSelf: 'flex-start',
-    marginTop: 6,
-    backgroundColor: '#0f2744',
-    borderRadius: 6,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-  },
-  btnText: { color: '#fff', fontWeight: '700', fontSize: 13 },
-  disabled: { opacity: 0.45 },
-});

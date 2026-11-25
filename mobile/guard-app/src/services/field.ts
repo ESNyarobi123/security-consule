@@ -9,7 +9,9 @@ export type IncidentCategoryOption = { value: string; label: string };
 
 export type IncidentSeverity = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
 
-export async function listIncidentCategories(): Promise<IncidentCategoryOption[]> {
+export async function listIncidentCategories(): Promise<
+  IncidentCategoryOption[]
+> {
   return apiRequest<IncidentCategoryOption[]>('/incidents/category-options');
 }
 
@@ -65,6 +67,7 @@ export type EssEquipment = {
   name: string;
   category?: string | null;
   status?: string;
+  returnRequestedAt?: string | null;
   confirmedAt?: string | null;
 };
 
@@ -75,10 +78,17 @@ export async function listMyEquipment(): Promise<EssEquipment[]> {
 export async function confirmMyEquipment(
   assignmentId: string,
 ): Promise<EssEquipment> {
-  return apiRequest<EssEquipment>(
-    `/ess/equipment/${assignmentId}/confirm`,
-    { method: 'POST', body: {} },
-  );
+  return apiRequest<EssEquipment>(`/ess/equipment/${assignmentId}/confirm`, {
+    method: 'POST',
+    body: {},
+  });
+}
+
+export function requestEquipmentReturn(id: string) {
+  return apiRequest('/ess/equipment/' + encodeURIComponent(id) + '/return', {
+    method: 'POST',
+    body: {},
+  });
 }
 
 export type EssNotice = {

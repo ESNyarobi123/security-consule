@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  ActivityIndicator,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -8,7 +7,8 @@ import {
   Text,
   View,
 } from 'react-native';
-import { Link, useFocusEffect } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import { router, useFocusEffect } from 'expo-router';
 import { BOARD_POLL_MS } from '@/constants/config';
 import { useAuth } from '@/hooks/useAuth';
 import { useOnline } from '@/hooks/useOnline';
@@ -18,6 +18,9 @@ import { listPendingAlertness } from '@/services/alertness';
 import { listAttendance } from '@/services/attendance';
 import { listIncidents } from '@/services/incidents';
 import { listDeployments } from '@/services/operations';
+import { colors } from '@/ui/theme';
+import { Banner, Choice, Choices, Section } from '@/ui/ui';
+import type { IconName } from '@/ui/ui';
 
 type BoardCounts = {
   onDuty: number;
@@ -37,19 +40,8 @@ const EMPTY: BoardCounts = {
   openIncidents: 0,
 };
 
-const NAV = [
-  { href: '/(app)/attendance' as const, label: 'Verify attendance' },
-  { href: '/(app)/shifts' as const, label: 'Shifts & replacements' },
-  { href: '/(app)/eob' as const, label: 'Inspect site / EOB' },
-  { href: '/(app)/alertness' as const, label: 'Alertness' },
-  { href: '/(app)/incidents' as const, label: 'Incidents' },
-  { href: '/(app)/patrols' as const, label: 'Patrols' },
-  { href: '/(app)/supervise' as const, label: 'Supervise guards' },
-  { href: '/(app)/alerts' as const, label: 'Field alerts' },
-];
-
 export default function LiveBoardScreen() {
-  const { user, logout } = useAuth();
+  const { user } = useAuth();
   const online = useOnline();
   const {
     ready,
@@ -77,20 +69,17 @@ export default function LiveBoardScreen() {
           listDeployments().catch(() => []),
           listPendingAlertness(site.id).catch(() => []),
         ]);
-      const onDuty = attendance.filter((r) => !r.clockOutAt).length;
-      const openIncidents = incidents.filter(
-        (i) => i.status === 'OPEN' || i.status === 'INVESTIGATING',
-      ).length;
-      const deployed = deployments.filter(
-        (d) => d.siteId === site.id && d.status === 'ACTIVE',
-      ).length;
       setCounts({
-        onDuty,
-        deployed,
+        onDuty: attendance.filter((r) => !r.clockOutAt).length,
+        deployed: deployments.filter(
+          (d) => d.siteId === site.id && d.status === 'ACTIVE',
+        ).length,
         unackedAlerts: alerts.length,
         pendingApprovals: pending.length,
         pendingAlertness: alertness.length,
-        openIncidents,
+        openIncidents: incidents.filter(
+          (i) => i.status === 'OPEN' || i.status === 'INVESTIGATING',
+        ).length,
       });
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to load board');
@@ -111,16 +100,15 @@ export default function LiveBoardScreen() {
 
   useEffect(() => {
     if (!online || !site?.id) return;
-    const id = setInterval(() => {
-      void loadCounts();
-    }, BOARD_POLL_MS);
+    const id = setInterval(() => void loadCounts(), BOARD_POLL_MS);
     return () => clearInterval(id);
   }, [online, site?.id, loadCounts]);
 
-  async function onRefresh() {
-    await refreshSite();
-    await loadCounts();
-  }
+  const today = new Date().toLocaleDateString(undefined, {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+  });
 
   return (
     <ScrollView
@@ -129,157 +117,201 @@ export default function LiveBoardScreen() {
       refreshControl={
         <RefreshControl
           refreshing={busy}
-          onRefresh={() => void onRefresh()}
-          tintColor="#0f2744"
+          onRefresh={() => {
+            void refreshSite();
+            void loadCounts();
+          }}
+          tintColor={colors.navy}
         />
       }
     >
-      <View style={styles.row}>
-        <View
-          style={[
-            styles.badge,
-            online ? styles.badgeOnline : styles.badgeOffline,
-          ]}
-        >
-          <Text style={styles.badgeText}>{online ? 'Online' : 'Offline'}</Text>
+      <View style={styles.hero}>
+        <Text style={styles.kicker}>{today}</Text>
+        <Text style={styles.siteName}>
+          {site?.name ?? (ready ? 'No site assigned' : 'Loading site…')}
+        </Text>
+        <Text style={styles.officer}>
+          {user?.fullName ?? 'Supervisor'}
+          {site?.code ? ` · ${site.code}` : ''}
+        </Text>
+        <View style={styles.pills}>
+          <View style={[styles.pill, online ? styles.pillOn : styles.pillOff]}>
+            <Ionicons
+              name={online ? 'wifi' : 'cloud-offline-outline'}
+              size={14}
+              color={online ? colors.ok : colors.danger}
+            />
+            <Text style={[styles.pillText, { color: online ? colors.ok : colors.danger }]}>
+              {online ? 'Online' : 'Offline'}
+            </Text>
+          </View>
+          <View style={styles.pill}>
+            <Ionicons name="refresh-outline" size={14} color={colors.accentInk} />
+            <Text style={styles.pillText}>Updates every 20s</Text>
+          </View>
         </View>
-        <Text style={styles.mode}>Poll 20s · no outbox</Text>
       </View>
 
-      <Text style={styles.hello}>Hi, {user?.fullName ?? 'Supervisor'}</Text>
-      <Text style={styles.meta}>
-        {user?.email}
-        {user?.roles?.length ? ` · ${user.roles.join(', ')}` : ''}
-      </Text>
-
-      <Text style={styles.sectionLabel}>Duty site</Text>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-        <View style={styles.chips}>
-          {sites.map((s) => {
-            const on = s.id === site?.id;
-            return (
-              <Pressable
-                key={s.id}
-                style={[styles.chip, on && styles.chipOn]}
-                onPress={() => void selectSite(s.id)}
-              >
-                <Text style={[styles.chipText, on && styles.chipTextOn]}>
-                  {s.code}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-      </ScrollView>
-      <Text style={styles.siteMeta}>
-        {site
-          ? site.name
-          : ready
-            ? 'No sites in your access scope'
-            : 'Loading sites…'}
-      </Text>
-
-      {siteError || error ? (
-        <Text style={styles.error}>{siteError || error}</Text>
-      ) : null}
       {!online ? (
-        <Text style={styles.warn}>
-          Offline — counts pause; actions disabled.
-        </Text>
+        <Banner
+          tone="warn"
+          icon="cloud-offline-outline"
+          text="You are offline. Counts pause and actions stay closed until the connection returns."
+        />
+      ) : null}
+      {siteError || error ? (
+        <Banner tone="error" icon="alert-circle" text={siteError || error || ''} />
       ) : null}
 
-      <Text style={styles.sectionLabel}>Live counts</Text>
-      {!ready && !site ? (
-        <ActivityIndicator color="#0f2744" />
-      ) : (
-        <View style={styles.counts}>
-          <Text style={styles.countLine}>On duty: {counts.onDuty}</Text>
-          <Text style={styles.countLine}>
-            Deployed at site: {counts.deployed}
-          </Text>
-          <Text
-            style={[
-              styles.countLine,
-              counts.unackedAlerts > 0 && styles.countHot,
-            ]}
-          >
-            Unacked alerts: {counts.unackedAlerts}
-          </Text>
-          <Text style={styles.countLine}>
-            Pending attendance: {counts.pendingApprovals}
-          </Text>
-          <Text style={styles.countLine}>
-            Pending alertness: {counts.pendingAlertness}
-          </Text>
-          <Text style={styles.countLine}>
-            Open incidents: {counts.openIncidents}
-          </Text>
-        </View>
-      )}
+      {sites.length > 1 ? (
+        <>
+          <Section title="Your sites" icon="business-outline" />
+          <Choices>
+            {sites.map((item) => (
+              <Choice
+                key={item.id}
+                label={item.code}
+                icon="location-outline"
+                active={item.id === site?.id}
+                onPress={() => void selectSite(item.id)}
+              />
+            ))}
+          </Choices>
+        </>
+      ) : null}
 
-      {NAV.map((item) => (
-        <Link key={item.href} href={item.href} asChild>
-          <Pressable style={styles.navBtn}>
-            <Text style={styles.navBtnText}>{item.label}</Text>
-          </Pressable>
-        </Link>
-      ))}
-
-      <Pressable style={styles.logout} onPress={() => void logout()}>
-        <Text style={styles.logoutText}>Sign out</Text>
-      </Pressable>
+      <Section title="This post" icon="speedometer-outline" />
+      <View style={styles.grid}>
+        <Tile
+          icon="time-outline"
+          label="On duty"
+          value={counts.onDuty}
+          onPress={() => router.navigate('/(app)/attendance')}
+        />
+        <Tile
+          icon="people-outline"
+          label="Deployed"
+          value={counts.deployed}
+          onPress={() => router.navigate('/(app)/supervise')}
+        />
+        <Tile
+          icon="notifications-outline"
+          label="Open alerts"
+          value={counts.unackedAlerts}
+          hot={counts.unackedAlerts > 0}
+          onPress={() => router.navigate('/(app)/alerts')}
+        />
+        <Tile
+          icon="checkmark-done-outline"
+          label="To approve"
+          value={counts.pendingApprovals}
+          onPress={() => router.navigate('/(app)/attendance')}
+        />
+        <Tile
+          icon="pulse-outline"
+          label="Alertness"
+          value={counts.pendingAlertness}
+          onPress={() => router.navigate('/(app)/alertness')}
+        />
+        <Tile
+          icon="warning-outline"
+          label="Incidents"
+          value={counts.openIncidents}
+          hot={counts.openIncidents > 0}
+          onPress={() => router.navigate('/(app)/incidents')}
+        />
+      </View>
     </ScrollView>
   );
 }
 
+function Tile({
+  icon,
+  label,
+  value,
+  hot,
+  onPress,
+}: {
+  icon: IconName;
+  label: string;
+  value: number;
+  hot?: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={onPress}
+      style={({ pressed }) => [styles.tile, pressed && { opacity: 0.9 }]}
+    >
+      <View style={[styles.tileIcon, hot && styles.tileIconHot]}>
+        <Ionicons
+          name={icon}
+          size={18}
+          color={hot ? colors.danger : colors.accentInk}
+        />
+      </View>
+      <Text style={[styles.tileValue, hot && { color: colors.danger }]}>
+        {value}
+      </Text>
+      <Text style={styles.tileLabel}>{label}</Text>
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
-  root: { flex: 1 },
-  content: { padding: 20, gap: 10, paddingBottom: 40 },
-  row: {
+  root: { flex: 1, backgroundColor: colors.canvas },
+  content: { padding: 16, gap: 12, paddingBottom: 28 },
+  hero: { gap: 4, paddingTop: 4 },
+  kicker: {
+    color: colors.accentInk,
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: 0.4,
+    textTransform: 'uppercase',
+  },
+  siteName: {
+    color: colors.ink,
+    fontSize: 28,
+    fontWeight: '700',
+    letterSpacing: -0.4,
+  },
+  officer: { color: colors.muted, fontSize: 14, marginTop: 2 },
+  pills: { flexDirection: 'row', gap: 8, marginTop: 10 },
+  pill: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  badge: { borderRadius: 6, paddingHorizontal: 10, paddingVertical: 4 },
-  badgeOnline: { backgroundColor: '#d6f5e3' },
-  badgeOffline: { backgroundColor: '#fde2e1' },
-  badgeText: { fontWeight: '700', color: '#1a2b3c', fontSize: 12 },
-  mode: { color: '#445566', fontWeight: '600', fontSize: 12 },
-  hello: { fontSize: 24, fontWeight: '700', color: '#0f2744', marginTop: 8 },
-  meta: { color: '#667788', marginBottom: 4 },
-  sectionLabel: {
-    color: '#667788',
-    fontSize: 12,
-    textTransform: 'uppercase',
-    letterSpacing: 0.6,
-    marginTop: 8,
-  },
-  chips: { flexDirection: 'row', gap: 8, paddingVertical: 4 },
-  chip: {
+    gap: 6,
+    backgroundColor: colors.paper,
+    borderRadius: 999,
     borderWidth: 1,
-    borderColor: '#c5d0dc',
-    borderRadius: 16,
-    paddingHorizontal: 12,
+    borderColor: colors.line,
+    paddingHorizontal: 10,
     paddingVertical: 6,
-    backgroundColor: '#fff',
   },
-  chipOn: { backgroundColor: '#0f2744', borderColor: '#0f2744' },
-  chipText: { color: '#0f2744', fontWeight: '700', fontSize: 12 },
-  chipTextOn: { color: '#fff' },
-  siteMeta: { color: '#556677', fontSize: 13 },
-  counts: { gap: 6, marginBottom: 8 },
-  countLine: { fontSize: 16, color: '#1a2b3c', fontWeight: '600' },
-  countHot: { color: '#c62828', fontWeight: '800' },
-  error: { color: '#b3261e' },
-  warn: { color: '#8a5a00', fontSize: 13 },
-  navBtn: {
-    backgroundColor: '#0f2744',
-    borderRadius: 8,
-    paddingVertical: 14,
+  pillOn: { backgroundColor: colors.okBg, borderColor: colors.okBg },
+  pillOff: { backgroundColor: colors.dangerBg, borderColor: colors.dangerBg },
+  pillText: { color: colors.accentInk, fontSize: 12, fontWeight: '700' },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  tile: {
+    width: '48%',
+    flexGrow: 1,
+    backgroundColor: colors.paper,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: colors.line,
+    padding: 14,
+    gap: 6,
+  },
+  tileIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 12,
+    backgroundColor: '#DCF2E9',
     alignItems: 'center',
-    marginTop: 4,
+    justifyContent: 'center',
   },
-  navBtnText: { color: '#fff', fontWeight: '700', fontSize: 15 },
-  logout: { alignItems: 'center', paddingVertical: 12, marginTop: 8 },
-  logoutText: { color: '#8899aa' },
+  tileIconHot: { backgroundColor: colors.dangerBg },
+  tileValue: { color: colors.ink, fontSize: 28, fontWeight: '700' },
+  tileLabel: { color: colors.muted, fontSize: 13, fontWeight: '600' },
 });

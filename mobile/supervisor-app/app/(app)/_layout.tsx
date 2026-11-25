@@ -1,50 +1,88 @@
-import { Redirect, Stack } from 'expo-router';
+import { Redirect, Tabs } from 'expo-router';
 import { ActivityIndicator, View } from 'react-native';
 import { useAuth } from '@/hooks/useAuth';
-import { SiteDutyProvider } from '@/hooks/useSiteDuty';
+import { SiteDutyProvider, useSiteDuty } from '@/hooks/useSiteDuty';
+import { colors } from '@/ui/theme';
+import {
+  isHiddenScreen,
+  SupervisorHeader,
+  SupervisorTabBar,
+} from '@/ui/shell';
 
 export default function AppLayout() {
   const { ready, token } = useAuth();
 
   if (!ready) {
     return (
-      <View
-        style={{
-          flex: 1,
-          justifyContent: 'center',
-          alignItems: 'center',
-          backgroundColor: '#f2f5f8',
-        }}
-      >
-        <ActivityIndicator color="#0f2744" />
+      <View style={styles.boot}>
+        <ActivityIndicator color={colors.accent} />
       </View>
     );
   }
 
-  if (!token) {
-    return <Redirect href="/login" />;
-  }
+  if (!token) return <Redirect href="/login" />;
 
   return (
     <SiteDutyProvider>
-      <Stack
-        screenOptions={{
-          headerStyle: { backgroundColor: '#0f2744' },
-          headerTintColor: '#f4f7fb',
-          headerTitleStyle: { fontWeight: '600' },
-          contentStyle: { backgroundColor: '#f2f5f8' },
-        }}
-      >
-        <Stack.Screen name="index" options={{ title: 'Live board' }} />
-        <Stack.Screen name="attendance" options={{ title: 'Attendance' }} />
-        <Stack.Screen name="shifts" options={{ title: 'Shifts' }} />
-        <Stack.Screen name="eob" options={{ title: 'Inspect / EOB' }} />
-        <Stack.Screen name="alertness" options={{ title: 'Alertness' }} />
-        <Stack.Screen name="incidents" options={{ title: 'Incidents' }} />
-        <Stack.Screen name="patrols" options={{ title: 'Patrols' }} />
-        <Stack.Screen name="supervise" options={{ title: 'Guards' }} />
-        <Stack.Screen name="alerts" options={{ title: 'Field alerts' }} />
-      </Stack>
+      <SupervisorTabs />
     </SiteDutyProvider>
   );
 }
+
+function SupervisorTabs() {
+  const { user } = useAuth();
+  const { site } = useSiteDuty();
+  const detail = site?.code ?? user?.fullName ?? null;
+
+  return (
+    <Tabs
+      screenOptions={({ route }) => ({
+        title: TITLES[route.name] ?? route.name,
+        header: ({ options }) => (
+          <SupervisorHeader
+            title={String(options.title ?? route.name)}
+            showBack={isHiddenScreen(route.name)}
+            detail={isHiddenScreen(route.name) ? null : detail}
+          />
+        ),
+        sceneStyle: { backgroundColor: colors.canvas },
+      })}
+      tabBar={(props) => (
+        <SupervisorTabBar state={props.state} navigation={props.navigation} />
+      )}
+    >
+      <Tabs.Screen name="index" />
+      <Tabs.Screen name="attendance" />
+      <Tabs.Screen name="alerts" />
+      <Tabs.Screen name="patrols" />
+      <Tabs.Screen name="more" />
+      <Tabs.Screen name="shifts" options={{ href: null }} />
+      <Tabs.Screen name="eob" options={{ href: null }} />
+      <Tabs.Screen name="alertness" options={{ href: null }} />
+      <Tabs.Screen name="incidents" options={{ href: null }} />
+      <Tabs.Screen name="supervise" options={{ href: null }} />
+    </Tabs>
+  );
+}
+
+const TITLES: Record<string, string> = {
+  index: 'Board',
+  attendance: 'Duty',
+  alerts: 'Alerts',
+  patrols: 'Patrol',
+  more: 'More',
+  shifts: 'Shifts',
+  eob: 'Occurrence book',
+  alertness: 'Alertness',
+  incidents: 'Incidents',
+  supervise: 'Guards on post',
+};
+
+const styles = {
+  boot: {
+    flex: 1,
+    justifyContent: 'center' as const,
+    alignItems: 'center' as const,
+    backgroundColor: colors.navy,
+  },
+};

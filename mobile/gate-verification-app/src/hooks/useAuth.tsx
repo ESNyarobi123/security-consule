@@ -10,6 +10,7 @@ import {
 import {
   getAccessToken,
   getStoredUser,
+  onSessionInvalid,
   type GateUser,
 } from '@/services/auth-store';
 import { login as loginApi, logout as logoutApi } from '@/services/auth';
@@ -42,6 +43,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setReady(true);
     })();
   }, [refreshSession]);
+
+  useEffect(
+    () =>
+      onSessionInvalid(() => {
+        setUser(null);
+        setToken(null);
+      }),
+    [],
+  );
 
   const login = useCallback(async (email: string, password: string) => {
     const u = await loginApi(email, password);

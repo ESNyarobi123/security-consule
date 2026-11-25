@@ -36,7 +36,9 @@ import { APP_GUARD } from '@nestjs/core';
       imports: [ConfigModule],
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({
-        secret: config.get<string>('JWT_SECRET', 'change_me_long_random_string'),
+        // No fallback: a default secret makes tokens forgeable. Presence and
+        // strength are enforced at boot by assertStrongJwtSecret() in main.ts.
+        secret: config.get<string>('JWT_SECRET')!,
         signOptions: {
           expiresIn: config.get('JWT_EXPIRES_IN', '15m') as `${number}m`,
         },

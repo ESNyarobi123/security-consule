@@ -26,6 +26,24 @@ export async function fetchPendingAlertness(): Promise<PendingAlertnessCheck[]> 
   return Array.isArray(rows) ? rows : [];
 }
 
+export type AlertnessHistoryRow = {
+  id: string;
+  scheduledAt: string;
+  confirmedAt?: string | null;
+  status: string;
+  siteName?: string | null;
+  siteCode?: string | null;
+};
+
+export async function fetchAlertnessHistory(
+  take = 8,
+): Promise<AlertnessHistoryRow[]> {
+  const rows = await apiRequest<AlertnessHistoryRow[]>(
+    `/attendance/alertness/history?take=${take}`,
+  );
+  return Array.isArray(rows) ? rows : [];
+}
+
 export async function enqueueConfirmAlertness(
   alertnessCheckId: string,
 ): Promise<{ row: OutboxRow; gps: FieldGps }> {

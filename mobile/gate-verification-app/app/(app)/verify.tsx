@@ -1,20 +1,15 @@
 import { useRef, useState } from 'react';
-import {
-  ActivityIndicator,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
-import { DEMO_SITE_CODE } from '@/constants/config';
 import { useDuty } from '@/hooks/useDuty';
 import { useOnline } from '@/hooks/useOnline';
 import { newClientEventId } from '@/lib/uuid';
 import { exitGateVisitor, verifyGateCode } from '@/services/verify';
+import { colors } from '@/ui/theme';
+import { Banner, Button, Field, Screen, Section } from '@/ui/ui';
+import type { IconName } from '@/ui/ui';
 
-/** Uppercase + strip spaces for stable compare / submit. */
 function normalizeCode(raw: string): string {
   return raw.trim().replace(/\s+/g, '').toUpperCase();
 }
@@ -31,24 +26,21 @@ export default function VerifyScreen() {
   const [phone, setPhone] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  /** Retains clientEventId across unclear retries of the same code. */
   const attemptRef = useRef<{
     mode: Mode;
     code: string;
     clientEventId: string;
   } | null>(null);
 
+  const isExit = mode === 'exit';
+
   async function onSubmit() {
     if (!site?.id || !selectedGate?.id) {
-      setError('Select site and gate on Duty first');
+      setError('Choose a gate on Duty first.');
       return;
     }
     if (!online) {
-      setError(
-        mode === 'exit'
-          ? 'Exit punch requires an online connection'
-          : 'Verification requires an online connection',
-      );
+      setError('This check needs a live connection.');
       return;
     }
     const normalized =
@@ -58,8 +50,8 @@ export default function VerifyScreen() {
     if (normalized.length < 4) {
       setError(
         mode === 'exit'
-          ? 'Enter verification code or visit reference'
-          : 'Enter the visitor verification code',
+          ? 'Enter the verification code or the visit reference.'
+          : 'Enter the visitor verification code.',
       );
       return;
     }
@@ -124,10 +116,8 @@ export default function VerifyScreen() {
             denyReason: response.entry.denyReason ?? '',
             alerted: response.fieldAlertId ? '1' : '0',
             hostNotified: hostNotified ? '1' : '0',
-            idType:
-              response.idType ?? response.entry.idType ?? '',
-            idNumber:
-              response.idNumber ?? response.entry.idNumber ?? '',
+            idType: response.idType ?? response.entry.idType ?? '',
+            idNumber: response.idNumber ?? response.entry.idNumber ?? '',
           },
         });
       }
@@ -144,57 +134,55 @@ export default function VerifyScreen() {
     }
   }
 
-  const isExit = mode === 'exit';
-
   return (
-    <View style={styles.root}>
-      <Text style={styles.meta}>
-        {DEMO_SITE_CODE} · {selectedGate?.code ?? '—'}
-      </Text>
+    <Screen>
+      <Banner
+        icon={isExit ? 'log-out-outline' : 'scan-outline'}
+        text={
+          isExit
+            ? 'Use the same code, or the visit reference (VIS-…). Exit completes the visit. The code is not kept on this phone.'
+            : 'The host already approved this visit. The code works once for entry and is not kept on this phone.'
+        }
+      />
 
-      <View style={styles.modeRow}>
-        <Pressable
-          style={[styles.modeChip, !isExit && styles.modeChipActive]}
+      <View style={styles.where}>
+        <Ionicons name="location-outline" size={16} color={colors.accentInk} />
+        <Text style={styles.whereText}>
+          {site?.code ?? 'Site'} · {selectedGate?.code ?? 'Choose a gate'}
+          {selectedGate?.name ? ` · ${selectedGate.name}` : ''}
+        </Text>
+      </View>
+
+      <Section title="How they pass" icon="swap-horizontal-outline" />
+      <View style={styles.modes}>
+        <ModeCard
+          icon="log-in-outline"
+          label="Entry"
+          hint="Check the code"
+          active={!isExit}
           onPress={() => {
             setMode('entry');
             setError(null);
           }}
-          disabled={busy}
-        >
-          <Text style={[styles.modeChipText, !isExit && styles.modeChipTextActive]}>
-            Entry
-          </Text>
-        </Pressable>
-        <Pressable
-          style={[styles.modeChip, isExit && styles.modeChipActiveExit]}
+        />
+        <ModeCard
+          icon="log-out-outline"
+          label="Exit"
+          hint="Close the visit"
+          active={isExit}
           onPress={() => {
             setMode('exit');
             setError(null);
           }}
-          disabled={busy}
-        >
-          <Text
-            style={[styles.modeChipText, isExit && styles.modeChipTextActive]}
-          >
-            Exit
-          </Text>
-        </Pressable>
+        />
       </View>
 
-      <Text style={styles.title}>
-        {isExit ? 'Record visitor exit' : 'Enter visitor code'}
-      </Text>
-      <Text style={styles.sub}>
-        {isExit
-          ? 'Use the same verification code (or visit reference). Exit completes the visit.'
-          : 'Code is used once for entry and is not stored on the device.'}
-      </Text>
-
-      <Text style={styles.label}>
-        {isExit ? 'Verification code or reference' : 'Verification code'}
-      </Text>
-      <TextInput
-        style={styles.input}
+      <Section
+        title={isExit ? 'Code or visit reference' : 'Verification code'}
+        icon="key-outline"
+      />
+      <Field
+        icon="key-outline"
         autoCapitalize="characters"
         autoCorrect={false}
         autoComplete="off"
@@ -203,92 +191,95 @@ export default function VerifyScreen() {
         onChangeText={setCode}
         editable={!busy}
         placeholder={isExit ? 'OTP or VIS-…' : 'OTP'}
-        placeholderTextColor="#99aabb"
+        style={styles.code}
       />
 
       {!isExit ? (
         <>
-          <Text style={styles.label}>Visitor phone (optional)</Text>
-          <TextInput
-            style={styles.input}
+          <Text style={styles.label}>Visitor phone, if they offer it</Text>
+          <Field
+            icon="call-outline"
             keyboardType="phone-pad"
             value={phone}
             onChangeText={setPhone}
             editable={!busy}
             placeholder="+255…"
-            placeholderTextColor="#99aabb"
           />
         </>
       ) : null}
 
-      {error ? <Text style={styles.error}>{error}</Text> : null}
+      {error ? <Banner tone="error" icon="alert-circle" text={error} /> : null}
+      {!online ? (
+        <Banner
+          tone="warn"
+          icon="cloud-offline-outline"
+          text="You are offline. Wait until the connection returns."
+        />
+      ) : null}
 
-      <Pressable
-        style={[
-          isExit ? styles.primaryExit : styles.primary,
-          (busy || !online) && styles.disabled,
-        ]}
+      <Button
+        label={isExit ? 'Record exit' : 'Verify code'}
+        icon={isExit ? 'log-out-outline' : 'checkmark-circle-outline'}
+        tone={isExit ? 'navy' : 'primary'}
+        busy={busy}
+        disabled={!online || !selectedGate}
         onPress={() => void onSubmit()}
-        disabled={busy || !online}
-      >
-        {busy ? (
-          <ActivityIndicator color="#fff" />
-        ) : (
-          <Text style={styles.primaryText}>
-            {isExit ? 'Record exit' : 'Verify'}
-          </Text>
-        )}
-      </Pressable>
-    </View>
+      />
+    </Screen>
+  );
+}
+
+function ModeCard({
+  icon,
+  label,
+  hint,
+  active,
+  onPress,
+}: {
+  icon: IconName;
+  label: string;
+  hint: string;
+  active: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ selected: active }}
+      onPress={onPress}
+      style={[styles.mode, active && styles.modeOn]}
+    >
+      <Ionicons
+        name={icon}
+        size={20}
+        color={active ? colors.accent : colors.accentInk}
+      />
+      <Text style={[styles.modeLabel, active && styles.modeLabelOn]}>
+        {label}
+      </Text>
+      <Text style={[styles.modeHint, active && styles.modeHintOn]}>{hint}</Text>
+    </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, padding: 20, gap: 8 },
-  meta: { color: '#667788', fontWeight: '600', fontSize: 13 },
-  modeRow: { flexDirection: 'row', gap: 8, marginTop: 8 },
-  modeChip: {
-    borderWidth: 1,
-    borderColor: '#0f2744',
-    borderRadius: 8,
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    backgroundColor: '#fff',
+  where: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  whereText: { color: colors.muted, fontSize: 13, fontWeight: '600', flex: 1 },
+  modes: { flexDirection: 'row', gap: 10 },
+  mode: {
+    flex: 1,
+    backgroundColor: colors.paper,
+    borderRadius: 18,
+    borderWidth: 1.5,
+    borderColor: colors.line,
+    padding: 14,
+    gap: 4,
   },
-  modeChipActive: { backgroundColor: '#0f2744' },
-  modeChipActiveExit: { backgroundColor: '#004578', borderColor: '#004578' },
-  modeChipText: { color: '#0f2744', fontWeight: '700', fontSize: 13 },
-  modeChipTextActive: { color: '#fff' },
-  title: { fontSize: 24, fontWeight: '700', color: '#0f2744', marginTop: 4 },
-  sub: { color: '#667788', fontSize: 13, lineHeight: 18, marginBottom: 12 },
-  label: { color: '#445566', fontSize: 13, marginTop: 8 },
-  input: {
-    backgroundColor: '#fff',
-    borderWidth: 1,
-    borderColor: '#d9e2ec',
-    borderRadius: 8,
-    color: '#0f2744',
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    fontSize: 20,
-    letterSpacing: 2,
-    fontWeight: '600',
-  },
-  error: { color: '#b3261e', marginTop: 8 },
-  primary: {
-    marginTop: 20,
-    backgroundColor: '#0f2744',
-    borderRadius: 8,
-    paddingVertical: 14,
-    alignItems: 'center',
-  },
-  primaryExit: {
-    marginTop: 20,
-    backgroundColor: '#004578',
-    borderRadius: 8,
-    paddingVertical: 14,
-    alignItems: 'center',
-  },
-  primaryText: { color: '#fff', fontWeight: '700', fontSize: 16 },
-  disabled: { opacity: 0.5 },
+  modeOn: { backgroundColor: colors.navy, borderColor: colors.navy },
+  modeLabel: { color: colors.ink, fontSize: 16, fontWeight: '700' },
+  modeLabelOn: { color: colors.cream },
+  modeHint: { color: colors.muted, fontSize: 12 },
+  modeHintOn: { color: '#D0DFDE' },
+  label: { color: colors.ink, fontSize: 13, fontWeight: '700' },
+  code: { fontSize: 22, fontWeight: '700', letterSpacing: 2 },
 });

@@ -22,10 +22,11 @@ type LoginResponse = {
 export async function login(
   email: string,
   password: string,
+  mfaCode?: string,
 ): Promise<GuardUser> {
   const data = await apiRequest<LoginResponse>('/auth/login', {
     method: 'POST',
-    body: { email, password },
+    body: { email, password, mfaCode },
     auth: false,
   });
 

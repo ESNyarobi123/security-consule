@@ -28,10 +28,9 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
   ) {
     const issuer = oidc.getIssuer();
     const jwksUri = oidc.getJwksUri(issuer);
-    const jwtSecret = config.get<string>(
-      'JWT_SECRET',
-      'change_me_long_random_string',
-    )!;
+    // No fallback: a default secret makes tokens forgeable. Presence and
+    // strength are enforced at boot by assertStrongJwtSecret() in main.ts.
+    const jwtSecret = config.get<string>('JWT_SECRET')!;
     const allowsKeycloak = oidc.allowsKeycloakTokens();
     const allowsLocal = oidc.allowsLocalTokens();
 

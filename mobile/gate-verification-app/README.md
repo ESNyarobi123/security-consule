@@ -12,7 +12,7 @@ npm install
 npm start
 ```
 
-Requires `core-api` on `:4001` with seed data. Default login: `gate1@highlink.co.tz` / `ChangeMe123!` (use `admin@highlink.co.tz` if gate1 is not seeded yet). Demo site: `SITE-WAREHOUSE-A` · gates: `GATE-MAIN` | `GATE-VEHICLE`.
+Requires `core-api` on `:4001` with seed data. Default login: `gate1@highlink.co.tz` / `<seeded-dev-password — weka kwenye env, usiweke literal hapa>` (use `admin@highlink.co.tz` if gate1 is not seeded yet). Demo site: `SITE-WAREHOUSE-A` · gates: `GATE-MAIN` | `GATE-VEHICLE`.
 
 ## Scripts
 

@@ -6,10 +6,10 @@ export function useOnline(): boolean {
 
   useEffect(() => {
     const sub = NetInfo.addEventListener((state) => {
-      setOnline(Boolean(state.isConnected && state.isInternetReachable !== false));
+      setOnline(state.isConnected !== false);
     });
     void NetInfo.fetch().then((state) => {
-      setOnline(Boolean(state.isConnected && state.isInternetReachable !== false));
+      setOnline(state.isConnected !== false);
     });
     return () => sub();
   }, []);

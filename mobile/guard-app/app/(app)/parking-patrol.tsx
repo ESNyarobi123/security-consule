@@ -1,13 +1,5 @@
 import { useCallback, useState } from 'react';
-import {
-  ActivityIndicator,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { Text } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { useOnline } from '@/hooks/useOnline';
 import {
@@ -16,6 +8,17 @@ import {
   type ParkingPatrolObservation,
   type ParkingPatrolObservationType,
 } from '@/services/parking-patrol';
+import { colors } from '@/ui/theme';
+import {
+  Section,
+  Banner,
+  Button,
+  Card,
+  Choice,
+  Choices,
+  Field,
+  Screen,
+} from '@/ui/ui';
 
 const TYPES: { id: ParkingPatrolObservationType; label: string }[] = [
   { id: 'IRREGULARITY', label: 'Irregularity' },
@@ -46,7 +49,7 @@ export default function ParkingPatrolScreen() {
       const list = await listMyParkingPatrolObservations();
       setRecent(list.slice(0, 8));
     } catch {
-      /* ignore list errors on thin screen */
+      /* list is optional on this screen */
     }
   }, [online]);
 
@@ -58,7 +61,7 @@ export default function ParkingPatrolScreen() {
 
   async function onSubmit() {
     if (!online) {
-      setError('Parking patrol requires online (offline outbox deferred).');
+      setError('Parking notes are sent live. Connect, then submit.');
       return;
     }
     setBusy(true);
@@ -72,9 +75,9 @@ export default function ParkingPatrolScreen() {
         notes: notes || undefined,
       });
       setMessage(
-        `Saved ${row.observationType}${
-          row.fieldAlertId ? ' · FieldAlert raised' : ''
-        }`,
+        row.fieldAlertId
+          ? 'Saved, and the control room was alerted.'
+          : 'Parking note saved.',
       );
       setNotes('');
       setPlateNumber('');
@@ -87,155 +90,97 @@ export default function ParkingPatrolScreen() {
   }
 
   return (
-    <ScrollView contentContainerStyle={styles.root}>
-      <Text style={styles.hint}>
-        Record parking inspection: area, plate, and observation type. High
-        severity / accident / suspicious / abandoned raise a FieldAlert for ops.
-      </Text>
-
+    <Screen>
+      <Banner
+        icon="car-outline"
+        text="Record what you see in the lot. Accidents, suspicious activity, and abandoned vehicles alert operations."
+      />
       {!online ? (
-        <Text style={styles.warn}>Offline — submit when online.</Text>
+        <Banner
+          tone="warn"
+          icon="cloud-offline-outline"
+          text="You are offline. This note is sent only while you are online."
+        />
       ) : null}
+      {message ? (
+        <Banner tone="ok" icon="checkmark-circle" text={message} />
+      ) : null}
+      {error ? <Banner tone="error" icon="alert-circle" text={error} /> : null}
 
-      <Text style={styles.label}>Parking area</Text>
-      <TextInput
-        style={styles.input}
-        value={parkingArea}
-        onChangeText={setParkingArea}
-        placeholder="Lot / zone / bay row"
-      />
+      <Card>
+        <Section title="Observation" icon="car-outline" />
+        <Text style={label}>Parking area</Text>
+        <Field
+          icon="map-outline"
+          value={parkingArea}
+          onChangeText={setParkingArea}
+          placeholder="Lot, zone, or bay row"
+        />
 
-      <Text style={styles.label}>Observation type</Text>
-      <View style={styles.chips}>
-        {TYPES.map((t) => (
-          <Pressable
-            key={t.id}
-            style={[
-              styles.chip,
-              observationType === t.id && styles.chipActive,
-            ]}
-            onPress={() => setObservationType(t.id)}
-          >
-            <Text
-              style={[
-                styles.chipText,
-                observationType === t.id && styles.chipTextActive,
-              ]}
-            >
-              {t.label}
-            </Text>
-          </Pressable>
-        ))}
-      </View>
+        <Text style={label}>What did you see?</Text>
+        <Choices>
+          {TYPES.map((type) => (
+            <Choice
+              key={type.id}
+              label={type.label}
+              active={observationType === type.id}
+              onPress={() => setObservationType(type.id)}
+            />
+          ))}
+        </Choices>
+      </Card>
 
-      <Text style={styles.label}>Plate (optional)</Text>
-      <TextInput
-        style={styles.input}
-        value={plateNumber}
-        onChangeText={setPlateNumber}
-        autoCapitalize="characters"
-        autoCorrect={false}
-        placeholder="T123ABC"
-      />
+      <Card>
+        <Section title="Vehicle details" icon="reader-outline" />
+        <Text style={label}>Plate, if you have it</Text>
+        <Field
+          icon="pricetag-outline"
+          value={plateNumber}
+          onChangeText={setPlateNumber}
+          autoCapitalize="characters"
+          autoCorrect={false}
+          placeholder="T123 ABC"
+        />
 
-      <Text style={styles.label}>Notes</Text>
-      <TextInput
-        style={[styles.input, styles.notes]}
-        value={notes}
-        onChangeText={setNotes}
-        multiline
-        placeholder="Damage, illegal parking detail, security observation…"
-      />
+        <Text style={label}>Notes</Text>
+        <Field
+          icon="create-outline"
+          value={notes}
+          onChangeText={setNotes}
+          multiline
+          placeholder="What should the next officer know?"
+          style={{ minHeight: 88, textAlignVertical: 'top' }}
+        />
+      </Card>
 
-      {message ? <Text style={styles.ok}>{message}</Text> : null}
-      {error ? <Text style={styles.error}>{error}</Text> : null}
-
-      <Pressable
-        style={[styles.primary, (busy || !online) && styles.disabled]}
+      <Button
+        label="Save parking note"
+        icon="checkmark-outline"
+        busy={busy}
+        disabled={!online || !parkingArea.trim()}
         onPress={() => void onSubmit()}
-        disabled={busy || !online || !parkingArea.trim()}
-      >
-        {busy ? (
-          <ActivityIndicator color="#fff" />
-        ) : (
-          <Text style={styles.primaryText}>Submit observation</Text>
-        )}
-      </Pressable>
+      />
 
       {recent.length > 0 ? (
-        <View style={styles.recent}>
-          <Text style={styles.recentTitle}>Recent (yours)</Text>
-          {recent.map((r) => (
-            <View key={r.id} style={styles.recentRow}>
-              <Text style={styles.recentMain}>
-                {r.observationType.replace(/_/g, ' ')}
-                {r.plateNumber ? ` · ${r.plateNumber}` : ''}
-              </Text>
-              <Text style={styles.recentMeta}>
-                {r.parkingArea} · {r.severity}
-              </Text>
-            </View>
+        <Card>
+          <Text style={{ color: colors.ink, fontSize: 16, fontWeight: '700' }}>
+            Your recent notes
+          </Text>
+          {recent.map((row) => (
+            <Text key={row.id} style={{ color: colors.muted, fontSize: 13 }}>
+              {row.observationType.replace(/_/g, ' ')}
+              {row.plateNumber ? ` · ${row.plateNumber}` : ''} ·{' '}
+              {row.parkingArea}
+            </Text>
           ))}
-        </View>
+        </Card>
       ) : null}
-    </ScrollView>
+    </Screen>
   );
 }
 
-const styles = StyleSheet.create({
-  root: { padding: 16, gap: 10, paddingBottom: 40 },
-  hint: { color: '#445566', fontSize: 13, lineHeight: 18 },
-  warn: {
-    backgroundColor: '#fef3c7',
-    color: '#92400e',
-    padding: 10,
-    borderRadius: 8,
-    fontWeight: '600',
-    fontSize: 13,
-  },
-  label: { fontWeight: '700', color: '#0f2744', marginTop: 4 },
-  input: {
-    borderWidth: 1,
-    borderColor: '#c5d0db',
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    backgroundColor: '#fff',
-    color: '#0f2744',
-  },
-  notes: { minHeight: 88, textAlignVertical: 'top' },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  chip: {
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#c5d0db',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    backgroundColor: '#fff',
-  },
-  chipActive: { backgroundColor: '#0f2744', borderColor: '#0f2744' },
-  chipText: { fontSize: 12, fontWeight: '600', color: '#334155' },
-  chipTextActive: { color: '#f4f7fb' },
-  primary: {
-    marginTop: 8,
-    backgroundColor: '#0f2744',
-    borderRadius: 10,
-    paddingVertical: 14,
-    alignItems: 'center',
-  },
-  primaryText: { color: '#fff', fontWeight: '700' },
-  disabled: { opacity: 0.5 },
-  ok: { color: '#0f766e', fontWeight: '600' },
-  error: { color: '#be123c', fontWeight: '600' },
-  recent: { marginTop: 16, gap: 8 },
-  recentTitle: { fontWeight: '700', color: '#0f2744' },
-  recentRow: {
-    backgroundColor: '#fff',
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
-    padding: 10,
-  },
-  recentMain: { fontWeight: '600', color: '#0f2744', fontSize: 13 },
-  recentMeta: { color: '#64748b', fontSize: 12, marginTop: 2 },
-});
+const label = {
+  color: colors.ink,
+  fontSize: 13,
+  fontWeight: '700' as const,
+};

@@ -39,3 +39,4 @@ export * from './guards/must-change-password.guard';
 export * from './guards/supplier-portal.guard';
 export * from './guards/permissions.guard';
 export * from './decorators/service-user.decorator';
+export * from './utils/jwt-secret.util';

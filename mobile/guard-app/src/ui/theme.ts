@@ -1,0 +1,18 @@
+export const colors = {
+  navy: '#102F33',
+  navySoft: '#194147',
+  accent: '#9CE5CD',
+  accentInk: '#17685C',
+  cream: '#F7FAF9',
+  canvas: '#F0F4F3',
+  paper: '#FFFFFF',
+  ink: '#102C31',
+  muted: '#526B70',
+  line: '#D7E2DF',
+  ok: '#1B6B3A',
+  okBg: '#E5F6EC',
+  warn: '#8A5A00',
+  warnBg: '#FFF4D6',
+  danger: '#9B2C2C',
+  dangerBg: '#FDECEC',
+} as const;

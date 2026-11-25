@@ -16,7 +16,12 @@ const API_BASE = (
 ).replace(/\/$/, '');
 
 const EMAIL = process.env.GUARD_EMAIL || 'guard1@highlink.co.tz';
-const PASSWORD = process.env.GUARD_PASSWORD || 'ChangeMe123!';
+const PASSWORD = process.env.GUARD_PASSWORD;
+if (!PASSWORD) {
+  console.error('Set GUARD_PASSWORD (seeded guard1 password) and retry, e.g.:');
+  console.error('  GUARD_PASSWORD=... node scripts/e2e-field-sync.mjs');
+  process.exit(1);
+}
 const SITE_CODE = process.env.SITE_CODE || 'SITE-WAREHOUSE-A';
 const DEMO_GPS = { latitude: -6.7924, longitude: 39.2083 };
 
