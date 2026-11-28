@@ -39,6 +39,17 @@ export class NotificationsService {
         ? (normalisePhone(dto.recipient) ?? dto.recipient)
         : dto.recipient;
 
+    // Idempotency is the NORMAL case for scheduled work (the hourly overdue
+    // scan re-uses the same key until its invoice updates commit). Check first
+    // and return the queued row: an insert that hits the unique key raises
+    // P2002, and inside a request this nested transaction JOINS the request's
+    // interactive transaction — the failed statement would abort the whole
+    // unit of work, silently rolling back the caller's writes.
+    const alreadyQueued = await this.prisma.notification.findUnique({
+      where: { idempotencyKey },
+    });
+    if (alreadyQueued) return this.toDto(alreadyQueued);
+
     try {
       const notification = await this.prisma.$transaction(async (tx) => {
         const row = await tx.notification.create({
@@ -78,16 +89,22 @@ export class NotificationsService {
 
       return this.toDto(notification);
     } catch (err) {
-      // Re-approve / retry after a transient failure must be idempotent, not a
-      // silent "channel skipped". Return the notification already queued.
+      // Losing the race above (two concurrent enqueues of the same key) still
+      // surfaces as P2002. At this point the surrounding transaction may be
+      // aborted, so the follow-up read can itself fail — report the duplicate
+      // either way instead of masking it with a secondary query error.
       if (
         err instanceof Prisma.PrismaClientKnownRequestError &&
         err.code === 'P2002'
       ) {
-        const existing = await this.prisma.notification.findUnique({
-          where: { idempotencyKey },
-        });
-        if (existing) return this.toDto(existing);
+        try {
+          const existing = await this.prisma.notification.findUnique({
+            where: { idempotencyKey },
+          });
+          if (existing) return this.toDto(existing);
+        } catch {
+          // Transaction already aborted — fall through to the P2002 error.
+        }
       }
       throw err;
     }
