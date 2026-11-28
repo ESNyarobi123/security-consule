@@ -2,8 +2,12 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsBoolean,
   IsIn,
+  IsInt,
+  IsNumber,
   IsOptional,
   IsString,
+  Max,
+  Min,
   MinLength,
 } from 'class-validator';
 
@@ -120,6 +124,28 @@ export class CreateSiteDto {
   @IsOptional()
   @IsString()
   address?: string;
+
+  // LINDO — site pin and the radius of its protected area.
+  @ApiPropertyOptional({ description: 'Site latitude (-90..90)' })
+  @IsOptional()
+  @IsNumber()
+  @Min(-90)
+  @Max(90)
+  latitude?: number;
+
+  @ApiPropertyOptional({ description: 'Site longitude (-180..180)' })
+  @IsOptional()
+  @IsNumber()
+  @Min(-180)
+  @Max(180)
+  longitude?: number;
+
+  @ApiPropertyOptional({ description: 'Geofence radius in metres (30..5000)' })
+  @IsOptional()
+  @IsInt()
+  @Min(30)
+  @Max(5000)
+  geofenceRadiusM?: number;
 }
 
 export class UpdateSiteDto {
@@ -140,6 +166,28 @@ export class UpdateSiteDto {
   @IsOptional()
   @IsBoolean()
   isActive?: boolean;
+
+  // LINDO — pass null to clear the pin; the radius is independent.
+  @ApiPropertyOptional({ description: 'Site latitude (-90..90)', nullable: true })
+  @IsOptional()
+  @IsNumber()
+  @Min(-90)
+  @Max(90)
+  latitude?: number | null;
+
+  @ApiPropertyOptional({ description: 'Site longitude (-180..180)', nullable: true })
+  @IsOptional()
+  @IsNumber()
+  @Min(-180)
+  @Max(180)
+  longitude?: number | null;
+
+  @ApiPropertyOptional({ description: 'Geofence radius in metres (30..5000)' })
+  @IsOptional()
+  @IsInt()
+  @Min(30)
+  @Max(5000)
+  geofenceRadiusM?: number;
 }
 
 export class SiteResponseDto {
@@ -150,6 +198,9 @@ export class SiteResponseDto {
   @ApiProperty() code!: string;
   @ApiProperty() name!: string;
   @ApiPropertyOptional() address?: string | null;
+  @ApiPropertyOptional() latitude?: number | null;
+  @ApiPropertyOptional() longitude?: number | null;
+  @ApiProperty() geofenceRadiusM!: number;
   @ApiProperty() isActive!: boolean;
 }
 

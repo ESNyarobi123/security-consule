@@ -9,6 +9,7 @@ import { randomUUID } from 'crypto';
 import {
   PrismaService,
   AuthUser,
+  evaluateGeofence,
   assertNotGuardSelfScoped,
   assertSiteAccess,
   isGuardSelfScoped,
@@ -317,6 +318,22 @@ export class AlertnessService {
       );
     }
 
+    // LINDO — an alertness confirmation is a presence signal too: record where
+    // the guard was relative to the site's protected area.
+    const site = await this.prisma.site.findFirst({
+      where: { id: check.siteId, organizationId: user.organizationId },
+      select: { latitude: true, longitude: true, geofenceRadiusM: true },
+    });
+    const fence = evaluateGeofence({
+      latitude: dto.gps.latitude,
+      longitude: dto.gps.longitude,
+      siteLatitude: site?.latitude ?? null,
+      siteLongitude: site?.longitude ?? null,
+      radiusM: site?.geofenceRadiusM ?? null,
+      accuracyM: dto.gps.accuracyMeters ?? null,
+      gpsSource: dto.gps.source ?? 'live',
+    });
+
     const serverNow = new Date();
     // Module 10-A — confirm after due (+ optional grace) records LATE, not CONFIRMED.
     const graceMin = Number(process.env.ALERTNESS_LATE_GRACE_MINUTES ?? '0');
@@ -336,6 +353,10 @@ export class AlertnessService {
         method: dto.method,
         latitude: dto.gps.latitude,
         longitude: dto.gps.longitude,
+        distanceM: fence.distanceM,
+        geofence: fence.status,
+        accuracyM: dto.gps.accuracyMeters ?? null,
+        gpsSource: dto.gps.source ?? null,
         deviceTime: dto.deviceTime ? new Date(dto.deviceTime) : serverNow,
         serverReceivedAt: serverNow,
         clientEventId: dto.clientEventId,
@@ -352,6 +373,7 @@ export class AlertnessService {
         ...updated,
         late: status === AlertnessStatus.LATE,
         lateGraceMinutes: graceMs / 60_000,
+        geofenceReason: fence.reason,
       },
     });
 

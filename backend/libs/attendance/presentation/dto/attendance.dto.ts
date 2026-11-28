@@ -18,6 +18,13 @@ export class GpsDto {
   @ApiProperty() @IsNumber() latitude!: number;
   @ApiProperty() @IsNumber() longitude!: number;
   @ApiPropertyOptional() @IsOptional() @IsDateString() gpsTime?: string;
+  // LINDO — horizontal accuracy in metres and where the fix came from.
+  // Only `live` fixes count as a verified presence in the geofence.
+  @ApiPropertyOptional() @IsOptional() @IsNumber() accuracyMeters?: number;
+  @ApiPropertyOptional({ enum: ['live', 'cached', 'fallback_demo'] })
+  @IsOptional()
+  @IsString()
+  source?: string;
 }
 
 export class ClockInDto {
@@ -87,6 +94,11 @@ export class AttendanceResponseDto {
   @ApiPropertyOptional() clockOutAt?: Date | null;
   @ApiProperty() syncStatus!: string;
   @ApiPropertyOptional() geofenceVerified?: boolean;
+  // LINDO — structured outcome of the punch (null when not evaluated).
+  @ApiPropertyOptional({ enum: ['INSIDE', 'OUTSIDE', 'UNKNOWN'] })
+  geofence?: string | null;
+  @ApiPropertyOptional({ description: 'Metres from the site centre' })
+  distanceM?: number | null;
   @ApiPropertyOptional({
     description:
       'Alertness checks auto-created after this clock-in (interval/random policy)',
@@ -107,6 +119,13 @@ export class AttendanceListItemDto {
     description: 'True when remarks contains GEOFENCE_WARNING',
   })
   geofenceWarning!: boolean;
+  // LINDO — structured clock-in geofence outcome for dashboards.
+  @ApiPropertyOptional({ enum: ['INSIDE', 'OUTSIDE', 'UNKNOWN'] })
+  geofence?: string | null;
+  @ApiPropertyOptional({ description: 'Metres from the site centre at clock-in' })
+  distanceM?: number | null;
+  @ApiPropertyOptional({ description: 'GPS source of the clock-in fix' })
+  gpsSource?: string | null;
   @ApiProperty({
     description: 'Computed vs linked shift start; false when no shift',
   })
@@ -124,10 +143,36 @@ export class AttendanceListItemDto {
   @ApiProperty() syncStatus!: string;
 }
 
+/** LINDO — one row per guard currently on duty (supervisor/ops view). */
+export class LiveLocationItemDto {
+  @ApiProperty() attendanceId!: string;
+  @ApiProperty() guardId!: string;
+  @ApiPropertyOptional() employeeNumber?: string | null;
+  @ApiPropertyOptional() guardName?: string | null;
+  @ApiProperty() siteId!: string;
+  @ApiPropertyOptional() siteCode?: string | null;
+  @ApiPropertyOptional() siteName?: string | null;
+  @ApiProperty() clockInAt!: Date;
+  @ApiPropertyOptional({ description: 'Last ping or clock-in time' })
+  lastSeenAt?: Date | null;
+  @ApiPropertyOptional() latitude?: number | null;
+  @ApiPropertyOptional() longitude?: number | null;
+  @ApiPropertyOptional() distanceM?: number | null;
+  @ApiPropertyOptional({ enum: ['INSIDE', 'OUTSIDE', 'UNKNOWN'] })
+  geofence?: string | null;
+  @ApiPropertyOptional() gpsSource?: string | null;
+  @ApiProperty({ description: 'No fix for more than 30 minutes' })
+  stale!: boolean;
+}
+
 export class GuardDutySiteDto {
   @ApiProperty() id!: string;
   @ApiProperty() code!: string;
   @ApiProperty() name!: string;
+  // LINDO — lets the app evaluate the geofence before it submits a punch.
+  @ApiPropertyOptional() latitude?: number | null;
+  @ApiPropertyOptional() longitude?: number | null;
+  @ApiProperty() geofenceRadiusM!: number;
 }
 
 export class GuardDutyShiftDto {

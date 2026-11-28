@@ -125,6 +125,7 @@ export function SiteRoster({
                             <p className="mt-0.5 font-mono text-[11px] text-[#8a8886]">
                               {r.code}
                             </p>
+                            <LindoLine site={r} className="mt-0.5" />
                           </div>
                           <StatusPill active={r.isActive} />
                         </div>
@@ -157,6 +158,7 @@ export function SiteRoster({
                           {r.code}
                           {r.customerId ? ' · Customer site' : ' · Facility'}
                         </p>
+                        <LindoLine site={r} className="mt-0.5" />
                       </div>
                     </div>
 
@@ -174,6 +176,33 @@ export function SiteRoster({
         </ul>
       )}
     </div>
+  );
+}
+
+/**
+ * LINDO — the site pin and radius. A site with no pin cannot evaluate a
+ * geofence, so it is called out instead of shown as "0 m".
+ */
+function LindoLine({
+  site,
+  className = '',
+}: {
+  site: Site;
+  className?: string;
+}) {
+  const hasPin = site.latitude != null && site.longitude != null;
+  const radius = site.geofenceRadiusM ?? 100;
+  return (
+    <p
+      className={`flex items-center gap-1 text-[11px] ${
+        hasPin ? 'text-[#8a8886]' : 'text-amber-700'
+      } ${className}`}
+    >
+      <MapPin className="h-3 w-3 shrink-0" />
+      {hasPin
+        ? `LINDO ${radius} m · ${site.latitude!.toFixed(5)}, ${site.longitude!.toFixed(5)}`
+        : 'LINDO — no pin set'}
+    </p>
   );
 }
 

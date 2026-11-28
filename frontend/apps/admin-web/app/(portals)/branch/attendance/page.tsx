@@ -518,6 +518,40 @@ export default function BranchAttendancePage() {
                   ),
               },
               {
+                key: 'geofence',
+                label: 'LINDO',
+                render: (r) => {
+                  // LINDO — structured outcome; older rows only have the
+                  // GEOFENCE_WARNING remark, so fall back to it.
+                  const status = r.geofence ?? (r.geofenceWarning ? 'OUTSIDE' : null);
+                  if (status === 'INSIDE') {
+                    return (
+                      <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[11px] font-medium text-emerald-800">
+                        Inside
+                        {r.distanceM != null ? ` · ${Math.round(r.distanceM)}m` : ''}
+                      </span>
+                    );
+                  }
+                  if (status === 'OUTSIDE') {
+                    return (
+                      <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[11px] font-medium text-rose-800">
+                        Outside
+                        {r.distanceM != null ? ` · ${Math.round(r.distanceM)}m` : ''}
+                      </span>
+                    );
+                  }
+                  if (status === 'UNKNOWN') {
+                    return (
+                      <span className="text-[11px] font-medium text-amber-700">
+                        Unknown
+                        {r.gpsSource && r.gpsSource !== 'live' ? ` (${r.gpsSource})` : ''}
+                      </span>
+                    );
+                  }
+                  return <span className="text-[11px] text-[#a19f9d]">—</span>;
+                },
+              },
+              {
                 key: 'geofenceWarning',
                 label: 'Warning',
                 render: (r) => {

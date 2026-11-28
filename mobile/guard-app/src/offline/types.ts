@@ -15,7 +15,8 @@ export type FieldEventType =
   | 'PATROL_SCAN'
   | 'PATROL_ISSUE'
   | 'INCIDENT'
-  | 'CLOCK_OUT';
+  | 'CLOCK_OUT'
+  | 'LOCATION_PING';
 
 export type OutboxRow = {
   id: number;
@@ -37,6 +38,8 @@ export type EnqueueClockInInput = {
   shiftId?: string;
   latitude: number;
   longitude: number;
+  accuracyMeters?: number | null;
+  gpsSource?: string;
 };
 
 export type EnqueueAlertnessConfirmInput = {
@@ -45,6 +48,8 @@ export type EnqueueAlertnessConfirmInput = {
   alertnessCheckId: string;
   latitude: number;
   longitude: number;
+  accuracyMeters?: number | null;
+  gpsSource?: string;
 };
 
 export type EnqueuePatrolScanInput = {
@@ -56,6 +61,8 @@ export type EnqueuePatrolScanInput = {
   qrOrNfcCode: string;
   latitude: number;
   longitude: number;
+  accuracyMeters?: number | null;
+  gpsSource?: string;
   method: 'QR';
 };
 
@@ -70,6 +77,8 @@ export type EnqueuePatrolIssueInput = {
   severity: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
   latitude: number;
   longitude: number;
+  accuracyMeters?: number | null;
+  gpsSource?: string;
 };
 
 export type EnqueueIncidentInput = {
@@ -82,6 +91,8 @@ export type EnqueueIncidentInput = {
   severity: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
   latitude: number;
   longitude: number;
+  accuracyMeters?: number | null;
+  gpsSource?: string;
 };
 
 export type EnqueueClockOutInput = {
@@ -90,4 +101,17 @@ export type EnqueueClockOutInput = {
   attendanceId: string;
   latitude: number;
   longitude: number;
+  accuracyMeters?: number | null;
+  gpsSource?: string;
+};
+
+export type EnqueueLocationPingInput = {
+  clientEventId: string;
+  deviceTime: string;
+  siteId: string;
+  attendanceId?: string;
+  latitude: number;
+  longitude: number;
+  accuracyMeters?: number | null;
+  gpsSource?: string;
 };

@@ -363,6 +363,10 @@ function CreateSiteModal({
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
   const [address, setAddress] = useState('');
+  // LINDO — site pin + radius of the protected area.
+  const [latitude, setLatitude] = useState('');
+  const [longitude, setLongitude] = useState('');
+  const [radius, setRadius] = useState('100');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -374,6 +378,29 @@ function CreateSiteModal({
       );
       return;
     }
+    const lat = latitude.trim() ? Number(latitude) : undefined;
+    const lon = longitude.trim() ? Number(longitude) : undefined;
+    if ((lat === undefined) !== (lon === undefined)) {
+      setError('Provide both latitude and longitude, or leave both empty.');
+      return;
+    }
+    if (lat !== undefined && (Number.isNaN(lat) || lat < -90 || lat > 90)) {
+      setError('Latitude must be between -90 and 90.');
+      return;
+    }
+    if (lon !== undefined && (Number.isNaN(lon) || lon < -180 || lon > 180)) {
+      setError('Longitude must be between -180 and 180.');
+      return;
+    }
+    const radiusNum = radius.trim() ? Number(radius) : 100;
+    if (
+      !Number.isInteger(radiusNum) ||
+      radiusNum < 30 ||
+      radiusNum > 5000
+    ) {
+      setError('Geofence radius must be a whole number between 30 and 5000 m.');
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
@@ -382,6 +409,10 @@ function CreateSiteModal({
         code: code.trim(),
         name: name.trim(),
         address: address.trim() || undefined,
+        ...(lat !== undefined && lon !== undefined
+          ? { latitude: lat, longitude: lon }
+          : {}),
+        geofenceRadiusM: radiusNum,
       });
       await onCreated();
     } catch (err) {
@@ -453,6 +484,42 @@ function CreateSiteModal({
             value={address}
             onChange={(e) => setAddress(e.target.value)}
           />
+        </label>
+        <div className="grid grid-cols-2 gap-3">
+          <label className="block text-xs font-medium text-[#605e5c]">
+            Latitude (LINDO)
+            <input
+              className={`${inputCls} mt-1`}
+              value={latitude}
+              onChange={(e) => setLatitude(e.target.value)}
+              inputMode="decimal"
+              placeholder="-6.792400"
+            />
+          </label>
+          <label className="block text-xs font-medium text-[#605e5c]">
+            Longitude (LINDO)
+            <input
+              className={`${inputCls} mt-1`}
+              value={longitude}
+              onChange={(e) => setLongitude(e.target.value)}
+              inputMode="decimal"
+              placeholder="39.208300"
+            />
+          </label>
+        </div>
+        <label className="block text-xs font-medium text-[#605e5c]">
+          Geofence radius (metres)
+          <input
+            className={`${inputCls} mt-1`}
+            value={radius}
+            onChange={(e) => setRadius(e.target.value)}
+            inputMode="numeric"
+            placeholder="100"
+          />
+          <span className="mt-1 block text-[11px] font-normal text-[#a19f9d]">
+            Guards outside this radius are recorded as OUTSIDE (they are never
+            blocked). Default 100 m; 30–5000 m.
+          </span>
         </label>
         <div className="flex justify-end gap-2 pt-2">
           <button type="button" className={btnSecondary} onClick={onClose}>

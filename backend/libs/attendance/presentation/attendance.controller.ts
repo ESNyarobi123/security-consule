@@ -20,6 +20,7 @@ import {
   ClockInDto,
   ClockOutDto,
   GuardDutyResponseDto,
+  LiveLocationItemDto,
   SupervisorClockInDto,
 } from './dto/attendance.dto';
 
@@ -84,6 +85,27 @@ export class AttendanceController {
   @ApiOkResponse({ type: AttendanceListItemDto })
   approve(@Param('id') id: string, @CurrentUser() user: AuthUser) {
     return this.service.approve(id, user);
+  }
+
+  /**
+   * LINDO — guards currently on duty with their last known position and
+   * geofence status (supervisor / branch-ops dashboards).
+   */
+  @Get('live-locations')
+  @RequireAnyPermissions('attendance.manage', 'operations.manage')
+  @ApiOperation({
+    summary: 'Live guard locations + geofence status (guards on duty)',
+    description:
+      'One row per open attendance. Uses the latest LOCATION_PING, falling ' +
+      'back to the clock-in fix. stale=true when no fix in the last 30 minutes.',
+  })
+  @ApiOkResponse({ type: [LiveLocationItemDto] })
+  @ApiQuery({ name: 'siteId', required: false })
+  liveLocations(
+    @CurrentUser() user: AuthUser,
+    @Query('siteId') siteId?: string,
+  ) {
+    return this.service.liveLocations(user, siteId);
   }
 
   @Get()

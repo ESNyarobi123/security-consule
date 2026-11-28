@@ -79,6 +79,36 @@ export class FieldSyncService {
             });
             break;
           }
+          case 'LOCATION_PING': {
+            // LINDO — periodic on-duty position. Accepted only while the guard
+            // has an open attendance; the service dedupes and throttles.
+            const p = event.payload as {
+              siteId: string;
+              attendanceId?: string;
+              gps: {
+                latitude: number;
+                longitude: number;
+                accuracyMeters?: number;
+                source?: string;
+              };
+            };
+            const res = await this.attendance.recordLocationPing(
+              {
+                siteId: p.siteId,
+                attendanceId: p.attendanceId,
+                gps: p.gps,
+              },
+              new Date(event.deviceTime),
+              event.clientEventId,
+              user,
+            );
+            results.push({
+              clientEventId: event.clientEventId,
+              status: res.duplicate ? 'DUPLICATE' : 'ACCEPTED',
+              serverId: res.id,
+            });
+            break;
+          }
           case 'ALERTNESS_CONFIRM': {
             const p = event.payload as {
               alertnessCheckId: string;

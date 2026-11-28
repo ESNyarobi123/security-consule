@@ -98,6 +98,12 @@ export const ADMIN_PORTALS: NavItem[] = [
     permission: 'operations.manage',
     group: 'Field',
   },
+  {
+    href: '/branch/live-guards',
+    label: 'Live guards',
+    permission: 'operations.manage',
+    group: 'Field',
+  },
   { href: '/branch/alerts', label: 'Field alerts', permission: 'operations.manage', group: 'Field' },
   {
     href: '/branch/eob',

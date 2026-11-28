@@ -23,6 +23,31 @@ export async function listAttendance(
   return Array.isArray(rows) ? rows : [];
 }
 
+/** LINDO — one row per guard currently on duty, with geofence status. */
+export type LiveLocation = {
+  attendanceId: string;
+  guardId: string;
+  employeeNumber?: string | null;
+  guardName?: string | null;
+  siteId: string;
+  siteCode?: string | null;
+  siteName?: string | null;
+  clockInAt: string;
+  lastSeenAt?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  distanceM?: number | null;
+  geofence?: 'INSIDE' | 'OUTSIDE' | 'UNKNOWN' | null;
+  gpsSource?: string | null;
+  stale: boolean;
+};
+
+export async function listLiveLocations(siteId?: string): Promise<LiveLocation[]> {
+  const q = siteId ? `?${new URLSearchParams({ siteId })}` : '';
+  const rows = await apiRequest<LiveLocation[]>(`/attendance/live-locations${q}`);
+  return Array.isArray(rows) ? rows : [];
+}
+
 export async function approveAttendance(
   id: string,
 ): Promise<AttendanceRecord> {

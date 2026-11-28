@@ -40,6 +40,11 @@ export const BRANCH_TABS = [
     permission: 'operations.manage',
   },
   {
+    href: '/branch/live-guards',
+    label: 'Live guards',
+    permission: 'operations.manage',
+  },
+  {
     href: '/branch/alerts',
     label: 'Field alerts',
     permission: 'operations.manage',

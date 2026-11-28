@@ -1,7 +1,9 @@
+import { evaluateGeofence, type GeofenceEvaluation } from '@/lib/geo';
 import { newClientEventId } from '@/lib/uuid';
 import { enqueueAlertnessConfirm } from '@/offline/outbox';
 import type { OutboxRow } from '@/offline/types';
 import { apiRequest } from '@/services/api';
+import { getCachedDuty } from '@/services/duty';
 import {
   formatGpsLabel,
   getFieldGps,
@@ -46,16 +48,30 @@ export async function fetchAlertnessHistory(
 
 export async function enqueueConfirmAlertness(
   alertnessCheckId: string,
-): Promise<{ row: OutboxRow; gps: FieldGps }> {
-  const gps = await getFieldGps({ allowFallback: true });
+): Promise<{ row: OutboxRow; gps: FieldGps; geofence: GeofenceEvaluation }> {
+  const [gps, duty] = await Promise.all([
+    getFieldGps({ allowFallback: true }),
+    getCachedDuty().catch(() => null),
+  ]);
+  const fence = evaluateGeofence({
+    latitude: gps.latitude,
+    longitude: gps.longitude,
+    siteLatitude: duty?.site?.latitude ?? null,
+    siteLongitude: duty?.site?.longitude ?? null,
+    radiusM: duty?.site?.geofenceRadiusM ?? null,
+    accuracyM: gps.accuracyMeters,
+    gpsSource: gps.source,
+  });
   const row = await enqueueAlertnessConfirm({
     clientEventId: newClientEventId(),
     deviceTime: new Date().toISOString(),
     alertnessCheckId,
     latitude: gps.latitude,
     longitude: gps.longitude,
+    accuracyMeters: gps.accuracyMeters,
+    gpsSource: gps.source,
   });
-  return { row, gps };
+  return { row, gps, geofence: fence };
 }
 
 export { formatGpsLabel };

@@ -27,6 +27,7 @@ const EVENT_ICON: Record<FieldEventType, IconName> = {
   PATROL_SCAN: 'walk-outline',
   PATROL_ISSUE: 'warning-outline',
   INCIDENT: 'document-text-outline',
+  LOCATION_PING: 'navigate-outline',
 };
 
 const EVENT_LABEL: Record<FieldEventType, string> = {
@@ -36,6 +37,7 @@ const EVENT_LABEL: Record<FieldEventType, string> = {
   PATROL_SCAN: 'Patrol scan',
   PATROL_ISSUE: 'Patrol issue',
   INCIDENT: 'Incident',
+  LOCATION_PING: 'Location ping',
 };
 
 export default function OutboxScreen() {
