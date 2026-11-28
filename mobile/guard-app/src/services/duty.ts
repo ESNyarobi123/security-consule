@@ -7,6 +7,10 @@ export type GuardDutySite = {
   id: string;
   code: string;
   name: string;
+  // LINDO — the app evaluates the fence locally before submitting a punch.
+  latitude?: number | null;
+  longitude?: number | null;
+  geofenceRadiusM?: number;
 };
 
 export type GuardDutyShift = {

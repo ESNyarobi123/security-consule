@@ -9,8 +9,8 @@ import { ShiftStatus, AttendanceMethod, GuardStatus, AssignmentStatus, Deploymen
 import {
   PrismaService,
   AuthUser,
-  distanceMeters,
-  DEFAULT_GEOFENCE_RADIUS_M,
+  evaluateGeofence,
+  type GeofenceEvaluation,
   assertSiteAccess,
   isGuardSelfScoped,
   siteScopeWhere,
@@ -56,6 +56,7 @@ import {
   AttendanceResponseDto,
   ClockInDto,
   ClockOutDto,
+  LiveLocationItemDto,
   SupervisorClockInDto,
 } from '../presentation/dto/attendance.dto';
 
@@ -147,12 +148,18 @@ export class AttendanceService {
     });
     if (open) return this.toDto(open, true);
 
-    const geofenceOk = this.verifyGeofence(
-      dto.gps.latitude,
-      dto.gps.longitude,
-      site.latitude,
-      site.longitude,
-    );
+    // LINDO — evaluate against this site's own radius. Old app builds do not
+    // send `source`; treat that as a live fix (they are upgraded in Awamu 2).
+    const fence = evaluateGeofence({
+      latitude: dto.gps.latitude,
+      longitude: dto.gps.longitude,
+      siteLatitude: site.latitude,
+      siteLongitude: site.longitude,
+      radiusM: site.geofenceRadiusM,
+      accuracyM: dto.gps.accuracyMeters ?? null,
+      gpsSource: dto.gps.source ?? 'live',
+    });
+    const geofenceOk = fence.status === 'INSIDE' || fence.reason === 'NO_SITE_COORDS';
 
     const serverNow = new Date();
     const deviceTime = dto.deviceTime ? new Date(dto.deviceTime) : serverNow;
@@ -167,6 +174,10 @@ export class AttendanceService {
         clockInMethod: dto.method,
         clockInLatitude: dto.gps.latitude,
         clockInLongitude: dto.gps.longitude,
+        clockInDistanceM: fence.distanceM,
+        clockInGeofence: fence.status,
+        clockInAccuracyM: dto.gps.accuracyMeters ?? null,
+        clockInGpsSource: dto.gps.source ?? null,
         deviceClockInAt: deviceTime,
         serverReceivedAt: serverNow,
         clientEventId: dto.clientEventId,
@@ -199,11 +210,12 @@ export class AttendanceService {
       after: {
         ...attendance,
         geofenceVerified: geofenceOk,
+        geofenceReason: fence.reason,
         alertnessChecksScheduled: auto.scheduled,
       },
     });
 
-    return this.toDto(attendance, geofenceOk, auto.scheduled);
+    return this.toDto(attendance, geofenceOk, auto.scheduled, fence);
   }
 
   /** Supervisor manual clock-in when guard mobile punch fails (method SUPERVISOR). */
@@ -256,15 +268,27 @@ export class AttendanceService {
     const latitude = dto.gps?.latitude ?? site.latitude ?? 0;
     const longitude = dto.gps?.longitude ?? site.longitude ?? 0;
 
-    let geofenceOk = true;
-    if (dto.gps) {
-      geofenceOk = this.verifyGeofence(
-        latitude,
-        longitude,
-        site.latitude,
-        site.longitude,
-      );
-    }
+    // LINDO — a supervisor punch is evaluated the same way; without a fix we
+    // fall back to the site point, which is recorded as NO_GPS.
+    const fence = dto.gps
+      ? evaluateGeofence({
+          latitude,
+          longitude,
+          siteLatitude: site.latitude,
+          siteLongitude: site.longitude,
+          radiusM: site.geofenceRadiusM,
+          accuracyM: dto.gps.accuracyMeters ?? null,
+          gpsSource: dto.gps.source ?? 'live',
+        })
+      : evaluateGeofence({
+          latitude: null,
+          longitude: null,
+          siteLatitude: site.latitude,
+          siteLongitude: site.longitude,
+          radiusM: site.geofenceRadiusM,
+        });
+    const geofenceOk =
+      fence.status === 'INSIDE' || fence.reason === 'NO_SITE_COORDS';
 
     const remarkParts: string[] = [];
     if (dto.remarks?.trim()) remarkParts.push(dto.remarks.trim());
@@ -282,6 +306,10 @@ export class AttendanceService {
         clockInMethod: AttendanceMethod.SUPERVISOR,
         clockInLatitude: latitude,
         clockInLongitude: longitude,
+        clockInDistanceM: fence.distanceM,
+        clockInGeofence: fence.status,
+        clockInAccuracyM: dto.gps?.accuracyMeters ?? null,
+        clockInGpsSource: dto.gps?.source ?? (noGps ? 'supervisor_no_gps' : null),
         deviceClockInAt: serverNow,
         serverReceivedAt: serverNow,
         remarks: remarkParts.length ? remarkParts.join('; ') : undefined,
@@ -322,7 +350,7 @@ export class AttendanceService {
       },
     });
 
-    return this.toDto(attendance, geofenceOk, auto.scheduled);
+    return this.toDto(attendance, geofenceOk, auto.scheduled, fence);
   }
 
   async clockOut(dto: ClockOutDto, user: AuthUser): Promise<AttendanceResponseDto> {
@@ -346,6 +374,28 @@ export class AttendanceService {
     if (!attendance) throw new NotFoundException('Attendance not found');
     if (attendance.clockOutAt) throw new BadRequestException('Already clocked out');
 
+    // LINDO — clock-out was never geofence-checked before; the guard could end
+    // the shift from anywhere and nothing recorded it.
+    const site = await this.prisma.site.findFirst({
+      where: { id: attendance.siteId, organizationId: user.organizationId },
+      select: {
+        latitude: true,
+        longitude: true,
+        geofenceRadiusM: true,
+      },
+    });
+    const fence = evaluateGeofence({
+      latitude: dto.gps.latitude,
+      longitude: dto.gps.longitude,
+      siteLatitude: site?.latitude ?? null,
+      siteLongitude: site?.longitude ?? null,
+      radiusM: site?.geofenceRadiusM ?? null,
+      accuracyM: dto.gps.accuracyMeters ?? null,
+      gpsSource: dto.gps.source ?? 'live',
+    });
+    const geofenceOk =
+      fence.status === 'INSIDE' || fence.reason === 'NO_SITE_COORDS';
+
     const serverNow = new Date();
     const updated = await this.prisma.guardAttendance.update({
       where: { id: attendance.id },
@@ -354,8 +404,15 @@ export class AttendanceService {
         clockOutMethod: dto.method,
         clockOutLatitude: dto.gps.latitude,
         clockOutLongitude: dto.gps.longitude,
+        clockOutDistanceM: fence.distanceM,
+        clockOutGeofence: fence.status,
+        clockOutAccuracyM: dto.gps.accuracyMeters ?? null,
+        clockOutGpsSource: dto.gps.source ?? null,
         deviceClockOutAt: dto.deviceTime ? new Date(dto.deviceTime) : serverNow,
         clockOutClientEventId: dto.clientEventId,
+        ...(geofenceOk || (attendance.remarks ?? '').includes('GEOFENCE_WARNING')
+          ? {}
+          : { remarks: [attendance.remarks, 'GEOFENCE_WARNING'].filter(Boolean).join('; ') }),
       },
     });
 
@@ -365,12 +422,16 @@ export class AttendanceService {
       action: 'guard.clocked-out',
       resourceType: 'GuardAttendance',
       resourceId: updated.id,
-      after: updated,
+      after: {
+        ...updated,
+        geofenceVerified: geofenceOk,
+        geofenceReason: fence.reason,
+      },
     });
 
     // Event stub: attendance.period-closed → payroll snapshot (Phase 4)
 
-    return this.toDto(updated, true);
+    return this.toDto(updated, geofenceOk, 0, fence);
   }
 
   /**
@@ -685,7 +746,14 @@ export class AttendanceService {
     guardId: string;
     employeeNumber: string;
     fullName: string | null;
-    site: { id: string; code: string; name: string } | null;
+    site: {
+      id: string;
+      code: string;
+      name: string;
+      latitude: number | null;
+      longitude: number | null;
+      geofenceRadiusM: number;
+    } | null;
     shift: {
       id: string;
       name: string;
@@ -715,11 +783,26 @@ export class AttendanceService {
       orderBy: { startDate: 'desc' },
     });
 
-    let site: { id: string; code: string; name: string } | null = null;
+    const siteSelect = {
+      id: true,
+      code: true,
+      name: true,
+      latitude: true,
+      longitude: true,
+      geofenceRadiusM: true,
+    } as const;
+    let site: {
+      id: string;
+      code: string;
+      name: string;
+      latitude: number | null;
+      longitude: number | null;
+      geofenceRadiusM: number;
+    } | null = null;
     if (deployment) {
       site = await this.prisma.site.findFirst({
         where: { id: deployment.siteId, organizationId: user.organizationId },
-        select: { id: true, code: true, name: true },
+        select: siteSelect,
       });
     }
     if (!site) {
@@ -731,7 +814,7 @@ export class AttendanceService {
             id: { in: allowed },
             isActive: true,
           },
-          select: { id: true, code: true, name: true },
+          select: siteSelect,
           orderBy: { code: 'asc' },
         });
       }
@@ -799,16 +882,254 @@ export class AttendanceService {
     };
   }
 
-  private verifyGeofence(
-    lat: number,
-    lon: number,
-    siteLat: number | null,
-    siteLon: number | null,
-  ): boolean {
-    if (siteLat == null || siteLon == null) return true;
-    return (
-      distanceMeters(lat, lon, siteLat, siteLon) <= DEFAULT_GEOFENCE_RADIUS_M
-    );
+  /**
+   * LINDO — one periodic on-duty ping, pushed by the guard app through
+   * /field/sync (offline-safe). Attaches to the guard's OPEN attendance.
+   */
+  async recordLocationPing(
+    input: {
+      siteId: string;
+      attendanceId?: string;
+      gps: {
+        latitude: number;
+        longitude: number;
+        accuracyMeters?: number;
+        source?: string;
+      };
+    },
+    deviceTime: Date,
+    clientEventId: string,
+    user: AuthUser,
+  ): Promise<{ id: string; duplicate: boolean }> {
+    const existing = await this.prisma.guardLocationPing.findUnique({
+      where: { clientEventId },
+    });
+    if (existing) return { id: existing.id, duplicate: true };
+
+    const guard = await this.guards.getByUserId(user.id, user.organizationId);
+    if (!guard) throw new BadRequestException('User is not a registered guard');
+
+    const attendance = await this.prisma.guardAttendance.findFirst({
+      where: {
+        organizationId: user.organizationId,
+        guardId: guard.id,
+        clockOutAt: null,
+        ...(input.attendanceId
+          ? { id: input.attendanceId }
+          : { siteId: input.siteId }),
+      },
+      orderBy: { clockInAt: 'desc' },
+    });
+    if (!attendance) {
+      throw new BadRequestException({
+        error: 'NO_OPEN_ATTENDANCE',
+        message: 'No open attendance record for this location ping',
+      });
+    }
+
+    // One ping per attendance per 5 minutes — a backlog of stale pings must
+    // not flood the table or the alert path.
+    const recent = await this.prisma.guardLocationPing.findFirst({
+      where: {
+        attendanceId: attendance.id,
+        serverReceivedAt: { gte: new Date(Date.now() - 5 * 60_000) },
+      },
+      orderBy: { serverReceivedAt: 'desc' },
+    });
+    if (recent) return { id: recent.id, duplicate: true };
+
+    const site = await this.prisma.site.findFirst({
+      where: { id: attendance.siteId, organizationId: user.organizationId },
+      select: {
+        id: true,
+        code: true,
+        latitude: true,
+        longitude: true,
+        geofenceRadiusM: true,
+      },
+    });
+
+    const fence = evaluateGeofence({
+      latitude: input.gps.latitude,
+      longitude: input.gps.longitude,
+      siteLatitude: site?.latitude ?? null,
+      siteLongitude: site?.longitude ?? null,
+      radiusM: site?.geofenceRadiusM ?? null,
+      accuracyM: input.gps.accuracyMeters ?? null,
+      gpsSource: input.gps.source ?? 'live',
+    });
+
+    const ping = await this.prisma.guardLocationPing.create({
+      data: {
+        organizationId: user.organizationId,
+        guardId: guard.id,
+        attendanceId: attendance.id,
+        siteId: attendance.siteId,
+        latitude: input.gps.latitude,
+        longitude: input.gps.longitude,
+        accuracyM: input.gps.accuracyMeters ?? null,
+        distanceM: fence.distanceM,
+        geofence: fence.status,
+        gpsSource: input.gps.source ?? 'live',
+        deviceTime,
+        clientEventId,
+      },
+    });
+
+    if (fence.status === 'OUTSIDE' && site) {
+      await this.raiseGeofenceExitAlert(
+        user,
+        guard.id,
+        attendance.id,
+        site,
+        fence.distanceM,
+      );
+    }
+
+    return { id: ping.id, duplicate: false };
+  }
+
+  /**
+   * LINDO — a guard left the protected area while on duty. One unacknowledged
+   * GEOFENCE_EXIT alert per guard per 30 minutes (a wanderer must not create
+   * an alert every ping).
+   */
+  private async raiseGeofenceExitAlert(
+    user: AuthUser,
+    guardId: string,
+    attendanceId: string,
+    site: { id: string; code: string },
+    distanceM: number | null,
+  ): Promise<void> {
+    const since = new Date(Date.now() - 30 * 60_000);
+    const recent = await this.prisma.fieldAlert.findFirst({
+      where: {
+        organizationId: user.organizationId,
+        guardId,
+        alertType: 'GEOFENCE_EXIT',
+        acknowledged: false,
+        createdAt: { gte: since },
+      },
+      select: { id: true },
+    });
+    if (recent) return;
+
+    const alert = await this.prisma.fieldAlert.create({
+      data: {
+        organizationId: user.organizationId,
+        siteId: site.id,
+        guardId,
+        alertType: 'GEOFENCE_EXIT',
+        severity: 'MEDIUM',
+        message:
+          `Guard is OUTSIDE the ${site.code} LINDO` +
+          (distanceM != null ? ` — about ${Math.round(distanceM)} m from the site centre` : '') +
+          '. Confirm with the supervisor.',
+        escalationStage: 'SUPERVISOR',
+      },
+    });
+
+    await this.audit.record({
+      organizationId: user.organizationId,
+      actorId: user.id,
+      action: 'guard.geofence-exit',
+      resourceType: 'FieldAlert',
+      resourceId: alert.id,
+      after: {
+        attendanceId,
+        siteId: site.id,
+        distanceM,
+      },
+    });
+  }
+
+  /**
+   * LINDO — guards on duty and where they were last seen, for supervisors and
+   * branch/ops. Falls back to the clock-in fix when no ping has arrived yet.
+   */
+  async liveLocations(
+    user: AuthUser,
+    siteId?: string,
+  ): Promise<LiveLocationItemDto[]> {
+    if (isGuardSelfScoped(user)) {
+      throw new ForbiddenException({
+        error: 'FORBIDDEN',
+        message: 'Guard accounts cannot read other guards locations',
+      });
+    }
+
+    const open = await this.prisma.guardAttendance.findMany({
+      where: {
+        organizationId: user.organizationId,
+        clockOutAt: null,
+        ...siteScopeWhere(user, siteId),
+      },
+      orderBy: { clockInAt: 'desc' },
+      take: 200,
+    });
+    if (open.length === 0) return [];
+
+    const guardIds = [...new Set(open.map((a) => a.guardId))];
+    const siteIds = [...new Set(open.map((a) => a.siteId))];
+    const attendanceIds = open.map((a) => a.id);
+
+    const [guards, sites, pings] = await Promise.all([
+      this.prisma.guardProfile.findMany({
+        where: { organizationId: user.organizationId, id: { in: guardIds } },
+        select: { id: true, employeeNumber: true, userId: true },
+      }),
+      this.prisma.site.findMany({
+        where: { organizationId: user.organizationId, id: { in: siteIds } },
+        select: { id: true, code: true, name: true },
+      }),
+      this.prisma.guardLocationPing.findMany({
+        where: { attendanceId: { in: attendanceIds } },
+        orderBy: { serverReceivedAt: 'desc' },
+        take: 1000,
+      }),
+    ]);
+
+    const users = await this.prisma.user.findMany({
+      where: { id: { in: guards.map((g) => g.userId) } },
+      select: { id: true, fullName: true },
+    });
+
+    const guardById = new Map(guards.map((g) => [g.id, g]));
+    const siteById = new Map(sites.map((s) => [s.id, s]));
+    const userById = new Map(users.map((u) => [u.id, u]));
+    const lastPing = new Map<string, (typeof pings)[number]>();
+    for (const ping of pings) {
+      if (ping.attendanceId && !lastPing.has(ping.attendanceId)) {
+        lastPing.set(ping.attendanceId, ping);
+      }
+    }
+
+    const staleMs = 30 * 60_000;
+    const now = Date.now();
+
+    return open.map((a) => {
+      const ping = lastPing.get(a.id);
+      const guard = guardById.get(a.guardId);
+      const site = siteById.get(a.siteId);
+      const lastSeenAt = ping?.serverReceivedAt ?? a.clockInAt;
+      return {
+        attendanceId: a.id,
+        guardId: a.guardId,
+        employeeNumber: guard?.employeeNumber ?? null,
+        guardName: guard ? (userById.get(guard.userId)?.fullName ?? null) : null,
+        siteId: a.siteId,
+        siteCode: site?.code ?? null,
+        siteName: site?.name ?? null,
+        clockInAt: a.clockInAt,
+        lastSeenAt,
+        latitude: ping?.latitude ?? a.clockInLatitude ?? null,
+        longitude: ping?.longitude ?? a.clockInLongitude ?? null,
+        distanceM: ping?.distanceM ?? a.clockInDistanceM ?? null,
+        geofence: ping?.geofence ?? a.clockInGeofence ?? null,
+        gpsSource: ping?.gpsSource ?? a.clockInGpsSource ?? null,
+        stale: now - lastSeenAt.getTime() > staleMs,
+      };
+    });
   }
 
   private toDto(
@@ -820,9 +1141,12 @@ export class AttendanceService {
       clockOutAt: Date | null;
       syncStatus: string;
       remarks?: string | null;
+      clockInGeofence?: string | null;
+      clockInDistanceM?: number | null;
     },
     geofenceVerified: boolean,
     alertnessChecksScheduled = 0,
+    fence?: GeofenceEvaluation,
   ): AttendanceResponseDto {
     return {
       id: a.id,
@@ -832,6 +1156,8 @@ export class AttendanceService {
       clockOutAt: a.clockOutAt,
       syncStatus: a.syncStatus,
       geofenceVerified,
+      geofence: fence?.status ?? a.clockInGeofence ?? null,
+      distanceM: fence?.distanceM ?? a.clockInDistanceM ?? null,
       alertnessChecksScheduled,
     };
   }
@@ -849,6 +1175,9 @@ export class AttendanceService {
       supervisorApproved: boolean;
       remarks: string | null;
       syncStatus: string;
+      clockInGeofence?: string | null;
+      clockInDistanceM?: number | null;
+      clockInGpsSource?: string | null;
     },
     shift?: { startAt: Date; endAt: Date },
   ): AttendanceListItemDto {
@@ -885,6 +1214,9 @@ export class AttendanceService {
       clockInMethod: a.clockInMethod,
       clockOutMethod: a.clockOutMethod,
       geofenceWarning,
+      geofence: a.clockInGeofence ?? null,
+      distanceM: a.clockInDistanceM ?? null,
+      gpsSource: a.clockInGpsSource ?? null,
       isLate,
       lateMinutes,
       isOvertime,

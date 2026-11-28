@@ -5,6 +5,7 @@ import type {
   EnqueueClockInInput,
   EnqueueClockOutInput,
   EnqueueIncidentInput,
+  EnqueueLocationPingInput,
   EnqueuePatrolIssueInput,
   EnqueuePatrolScanInput,
   OutboxRow,
@@ -46,6 +47,23 @@ async function currentOwnerId(): Promise<string | null> {
   return user?.id ?? null;
 }
 
+/** LINDO — carry the fix quality so the server can trust (or distrust) it. */
+function gpsPayload(input: {
+  latitude: number;
+  longitude: number;
+  accuracyMeters?: number | null;
+  gpsSource?: string;
+}) {
+  return {
+    latitude: input.latitude,
+    longitude: input.longitude,
+    ...(input.accuracyMeters != null
+      ? { accuracyMeters: input.accuracyMeters }
+      : {}),
+    ...(input.gpsSource ? { source: input.gpsSource } : {}),
+  };
+}
+
 async function insertEvent(
   clientEventId: string,
   eventType: OutboxRow['eventType'],
@@ -83,10 +101,7 @@ export async function enqueueClockIn(
     siteId: input.siteId,
     shiftId: input.shiftId,
     method: 'MOBILE_GPS',
-    gps: {
-      latitude: input.latitude,
-      longitude: input.longitude,
-    },
+    gps: gpsPayload(input),
   });
 }
 
@@ -100,10 +115,7 @@ export async function enqueueAlertnessConfirm(
     {
       alertnessCheckId: input.alertnessCheckId,
       method: 'MOBILE_GPS',
-      gps: {
-        latitude: input.latitude,
-        longitude: input.longitude,
-      },
+      gps: gpsPayload(input),
     },
   );
 }
@@ -117,10 +129,7 @@ export async function enqueuePatrolScan(
     routeId: input.routeId,
     method: input.method,
     qrOrNfcCode: input.qrOrNfcCode,
-    gps: {
-      latitude: input.latitude,
-      longitude: input.longitude,
-    },
+    gps: gpsPayload(input),
   });
 }
 
@@ -134,10 +143,7 @@ export async function enqueuePatrolIssue(
     title: input.title,
     description: input.description,
     severity: input.severity,
-    gps: {
-      latitude: input.latitude,
-      longitude: input.longitude,
-    },
+    gps: gpsPayload(input),
   });
 }
 
@@ -150,10 +156,7 @@ export async function enqueueIncident(
     title: input.title,
     description: input.description,
     severity: input.severity,
-    gps: {
-      latitude: input.latitude,
-      longitude: input.longitude,
-    },
+    gps: gpsPayload(input),
   });
 }
 
@@ -163,10 +166,17 @@ export async function enqueueClockOut(
   return insertEvent(input.clientEventId, 'CLOCK_OUT', input.deviceTime, {
     attendanceId: input.attendanceId,
     method: 'MOBILE_GPS',
-    gps: {
-      latitude: input.latitude,
-      longitude: input.longitude,
-    },
+    gps: gpsPayload(input),
+  });
+}
+
+export async function enqueueLocationPing(
+  input: EnqueueLocationPingInput,
+): Promise<OutboxRow> {
+  return insertEvent(input.clientEventId, 'LOCATION_PING', input.deviceTime, {
+    siteId: input.siteId,
+    attendanceId: input.attendanceId,
+    gps: gpsPayload(input),
   });
 }
 

@@ -265,6 +265,8 @@ model Site {
   address        String?
   latitude       Float?
   longitude      Float?
+  /// LINDO — radius (meters) of the protected area around the site point.
+  geofenceRadiusM Int         @default(100) @map("geofence_radius_m")
   isActive       Boolean      @default(true) @map("is_active")
   createdAt      DateTime     @default(now()) @map("created_at")
   updatedAt      DateTime     @updatedAt @map("updated_at")
@@ -876,6 +878,16 @@ model GuardAttendance {
   clockInLongitude      Float?            @map("clock_in_longitude")
   clockOutLatitude      Float?            @map("clock_out_latitude")
   clockOutLongitude     Float?            @map("clock_out_longitude")
+  /// LINDO — geofence outcome at each punch: INSIDE | OUTSIDE | UNKNOWN,
+  /// the distance to the site centre, the GPS accuracy and the fix source.
+  clockInDistanceM      Float?            @map("clock_in_distance_m")
+  clockInGeofence       String?           @map("clock_in_geofence")
+  clockInAccuracyM      Float?            @map("clock_in_accuracy_m")
+  clockInGpsSource      String?           @map("clock_in_gps_source")
+  clockOutDistanceM     Float?            @map("clock_out_distance_m")
+  clockOutGeofence      String?           @map("clock_out_geofence")
+  clockOutAccuracyM     Float?            @map("clock_out_accuracy_m")
+  clockOutGpsSource     String?           @map("clock_out_gps_source")
   deviceClockInAt       DateTime?         @map("device_clock_in_at")
   deviceClockOutAt      DateTime?         @map("device_clock_out_at")
   serverReceivedAt      DateTime          @default(now()) @map("server_received_at")
@@ -906,6 +918,11 @@ model AlertnessCheck {
   method            AttendanceMethod?
   latitude          Float?
   longitude         Float?
+  /// LINDO — geofence outcome for this confirmation.
+  distanceM         Float?            @map("distance_m")
+  geofence          String?           @map("geofence")
+  accuracyM         Float?            @map("accuracy_m")
+  gpsSource         String?           @map("gps_source")
   deviceTime        DateTime?         @map("device_time")
   serverReceivedAt  DateTime?         @map("server_received_at")
   clientEventId     String?           @unique @map("client_event_id")
@@ -916,6 +933,32 @@ model AlertnessCheck {
 
   @@index([guardId, scheduledAt])
   @@map("alertness_checks")
+  @@schema("attendance")
+}
+
+/// LINDO — periodic on-duty location ping (guard app queues these through the
+/// offline outbox and pushes them as LOCATION_PING field-sync events).
+model GuardLocationPing {
+  id               String    @id @default(uuid())
+  organizationId   String    @map("organization_id")
+  guardId          String    @map("guard_id")
+  attendanceId     String?   @map("attendance_id")
+  siteId           String    @map("site_id")
+  latitude         Float
+  longitude        Float
+  accuracyM        Float?    @map("accuracy_m")
+  distanceM        Float?    @map("distance_m")
+  /// INSIDE | OUTSIDE | UNKNOWN
+  geofence         String
+  gpsSource        String    @map("gps_source")
+  deviceTime       DateTime  @map("device_time")
+  serverReceivedAt DateTime  @default(now()) @map("server_received_at")
+  clientEventId    String    @unique @map("client_event_id")
+
+  @@index([organizationId, guardId, serverReceivedAt])
+  @@index([attendanceId])
+  @@index([siteId, serverReceivedAt])
+  @@map("guard_location_pings")
   @@schema("attendance")
 }
 

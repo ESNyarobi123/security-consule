@@ -1,7 +1,8 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Link, useFocusEffect } from 'expo-router';
+import { geofenceCopy } from '@/lib/geo';
 import { EmployeeOverview } from '@/ui/employee-overview';
 import { Section, Button, Card, IconBadge, Screen } from '@/ui/ui';
 import { colors } from '@/ui/theme';
@@ -10,6 +11,7 @@ import { useOnline } from '@/hooks/useOnline';
 import { countPending } from '@/offline/outbox';
 import { enqueueDemoClockIn, formatGpsLabel } from '@/services/clock-in';
 import { enqueueDemoClockOut } from '@/services/clock-out';
+import { startDutyPing, stopDutyPing } from '@/services/duty-ping';
 import { getMyDuty, type GuardDuty } from '@/services/duty';
 import { getOpenAttendanceId } from '@/services/duty-state';
 import { type FieldGps } from '@/services/location';
@@ -46,6 +48,11 @@ export default function HomeScreen() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // LINDO — last pre-submit geofence verdict, shown above the punch button.
+  const [fenceNote, setFenceNote] = useState<{
+    text: string;
+    tone: 'ok' | 'warn' | 'info';
+  } | null>(null);
 
   const refresh = useCallback(async () => {
     await Promise.all([
@@ -75,8 +82,9 @@ export default function HomeScreen() {
     setError(null);
     setMessage(null);
     try {
-      const { gps } = await enqueueDemoClockIn();
+      const { gps, geofence } = await enqueueDemoClockIn();
       setLastGps(gps);
+      setFenceNote(geofenceCopy(geofence, duty?.site?.name));
       const copy = outcomeCopy(
         'Clock-in sent to the office.',
         'Clock-in saved on this phone. Send it from More → Sync.',
@@ -98,8 +106,9 @@ export default function HomeScreen() {
     setError(null);
     setMessage(null);
     try {
-      const { gps } = await enqueueDemoClockOut();
+      const { gps, geofence } = await enqueueDemoClockOut();
       setLastGps(gps);
+      setFenceNote(geofenceCopy(geofence, duty?.site?.name));
       const copy = outcomeCopy(
         'Clock-out sent to the office.',
         'Clock-out saved on this phone. Send it from More → Sync.',
@@ -117,6 +126,16 @@ export default function HomeScreen() {
   }
 
   const onPost = Boolean(openAttendanceId);
+
+  // LINDO — while on duty the app queues a location ping every 15 minutes.
+  useEffect(() => {
+    if (!onPost) {
+      stopDutyPing();
+      return;
+    }
+    startDutyPing();
+    return () => stopDutyPing();
+  }, [onPost]);
 
   return (
     <Screen>
@@ -211,6 +230,44 @@ export default function HomeScreen() {
         />
       </Card>
 
+      {fenceNote ? (
+        <View
+          style={
+            fenceNote.tone === 'ok'
+              ? styles.noteOk
+              : fenceNote.tone === 'warn'
+                ? styles.noteBad
+                : styles.noteInfo
+          }
+        >
+          <Ionicons
+            name={
+              fenceNote.tone === 'ok'
+                ? 'shield-checkmark'
+                : 'navigate-circle-outline'
+            }
+            size={18}
+            color={
+              fenceNote.tone === 'ok'
+                ? colors.ok
+                : fenceNote.tone === 'warn'
+                  ? colors.danger
+                  : colors.warn
+            }
+          />
+          <Text
+            style={
+              fenceNote.tone === 'ok'
+                ? styles.noteOkText
+                : fenceNote.tone === 'warn'
+                  ? styles.noteBadText
+                  : styles.noteInfoText
+            }
+          >
+            {fenceNote.text}
+          </Text>
+        </View>
+      ) : null}
       {message ? (
         <View style={styles.noteOk}>
           <Ionicons name="checkmark-circle" size={18} color={colors.ok} />
@@ -305,6 +362,14 @@ const styles = StyleSheet.create({
     padding: 12,
   },
   noteBadText: { flex: 1, color: colors.danger, fontSize: 13, lineHeight: 18 },
+  noteInfo: {
+    flexDirection: 'row',
+    gap: 8,
+    backgroundColor: colors.warnBg,
+    borderRadius: 14,
+    padding: 12,
+  },
+  noteInfoText: { flex: 1, color: colors.warn, fontSize: 13, lineHeight: 18 },
   emergency: {
     minHeight: 48,
     borderRadius: 14,

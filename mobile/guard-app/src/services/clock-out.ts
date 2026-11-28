@@ -1,6 +1,8 @@
+import { evaluateGeofence, type GeofenceEvaluation } from '@/lib/geo';
 import { newClientEventId } from '@/lib/uuid';
 import { enqueueClockOut } from '@/offline/outbox';
 import type { OutboxRow } from '@/offline/types';
+import { getCachedDuty } from '@/services/duty';
 import { getOpenAttendanceId } from '@/services/duty-state';
 import {
   formatGpsLabel,
@@ -15,6 +17,8 @@ import {
 export async function enqueueDemoClockOut(): Promise<{
   row: OutboxRow;
   gps: FieldGps;
+  /** LINDO — what the app expects the server to record at clock-out. */
+  geofence: GeofenceEvaluation;
 }> {
   const attendanceId = await getOpenAttendanceId();
   if (!attendanceId) {
@@ -23,7 +27,20 @@ export async function enqueueDemoClockOut(): Promise<{
     );
   }
 
-  const gps = await getFieldGps({ allowFallback: true });
+  const [gps, duty] = await Promise.all([
+    getFieldGps({ allowFallback: true }),
+    getCachedDuty().catch(() => null),
+  ]);
+
+  const fence = evaluateGeofence({
+    latitude: gps.latitude,
+    longitude: gps.longitude,
+    siteLatitude: duty?.site?.latitude ?? null,
+    siteLongitude: duty?.site?.longitude ?? null,
+    radiusM: duty?.site?.geofenceRadiusM ?? null,
+    accuracyM: gps.accuracyMeters,
+    gpsSource: gps.source,
+  });
 
   const row = await enqueueClockOut({
     clientEventId: newClientEventId(),
@@ -31,9 +48,11 @@ export async function enqueueDemoClockOut(): Promise<{
     attendanceId,
     latitude: gps.latitude,
     longitude: gps.longitude,
+    accuracyMeters: gps.accuracyMeters,
+    gpsSource: gps.source,
   });
 
-  return { row, gps };
+  return { row, gps, geofence: fence };
 }
 
 export { formatGpsLabel };

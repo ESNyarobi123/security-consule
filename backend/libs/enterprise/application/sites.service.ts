@@ -26,8 +26,28 @@ type SiteRow = {
   code: string;
   name: string;
   address: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  geofenceRadiusM: number;
   isActive: boolean;
 };
+
+/** LINDO — a pin needs both coordinates, never just one. */
+function assertPinPair(
+  latitude: number | null | undefined,
+  longitude: number | null | undefined,
+  fallback: { latitude: number | null; longitude: number | null },
+): { latitude: number | null; longitude: number | null } {
+  const lat = latitude === undefined ? fallback.latitude : latitude;
+  const lon = longitude === undefined ? fallback.longitude : longitude;
+  if ((lat == null) !== (lon == null)) {
+    throw new BadRequestException({
+      error: 'SITE_PIN_INCOMPLETE',
+      message: 'Provide both latitude and longitude, or clear both',
+    });
+  }
+  return { latitude: lat, longitude: lon };
+}
 
 @Injectable()
 export class SitesService {
@@ -45,6 +65,9 @@ export class SitesService {
       code: site.code,
       name: site.name,
       address: site.address,
+      latitude: site.latitude,
+      longitude: site.longitude,
+      geofenceRadiusM: site.geofenceRadiusM,
       isActive: site.isActive,
     };
   }
@@ -77,6 +100,11 @@ export class SitesService {
     });
     if (exists) throw new ConflictException('Site code already exists');
 
+    const pin = assertPinPair(dto.latitude, dto.longitude, {
+      latitude: null,
+      longitude: null,
+    });
+
     const site = await this.prisma.site.create({
       data: {
         code: dto.code,
@@ -84,6 +112,11 @@ export class SitesService {
         branchId: dto.branchId,
         customerId: dto.customerId,
         address: dto.address,
+        latitude: pin.latitude,
+        longitude: pin.longitude,
+        ...(dto.geofenceRadiusM !== undefined
+          ? { geofenceRadiusM: dto.geofenceRadiusM }
+          : {}),
         organizationId: user.organizationId,
         createdBy: user.id,
       },
@@ -144,12 +177,25 @@ export class SitesService {
           ? null
           : String(dto.address).trim();
 
+    const pinChanged =
+      dto.latitude !== undefined || dto.longitude !== undefined;
+    const pin = pinChanged
+      ? assertPinPair(dto.latitude, dto.longitude, {
+          latitude: existing.latitude,
+          longitude: existing.longitude,
+        })
+      : null;
+
     const site = await this.prisma.site.update({
       where: { id: existing.id },
       data: {
         ...(name !== undefined ? { name } : {}),
         ...(address !== undefined ? { address } : {}),
         ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
+        ...(pin ? { latitude: pin.latitude, longitude: pin.longitude } : {}),
+        ...(dto.geofenceRadiusM !== undefined
+          ? { geofenceRadiusM: dto.geofenceRadiusM }
+          : {}),
       },
     });
 

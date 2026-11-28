@@ -2,6 +2,7 @@ import {
   DEVICE_TIME_DISCLAIMER,
   GPS_DISCLAIMER,
 } from '@/constants/config';
+import { evaluateGeofence, type GeofenceEvaluation } from '@/lib/geo';
 import { newClientEventId } from '@/lib/uuid';
 import { enqueueClockIn, findPendingClockIn } from '@/offline/outbox';
 import type { OutboxRow } from '@/offline/types';
@@ -21,12 +22,24 @@ export async function enqueueDemoClockIn(): Promise<{
   row: OutboxRow;
   gps: FieldGps;
   disclaimer: string;
+  /** LINDO — what the app expects the server to record. */
+  geofence: GeofenceEvaluation;
 }> {
   const [site, duty, gps] = await Promise.all([
     resolveDutySite(),
     getMyDuty().catch(() => null),
     getFieldGps({ allowFallback: true }),
   ]);
+
+  const fence = evaluateGeofence({
+    latitude: gps.latitude,
+    longitude: gps.longitude,
+    siteLatitude: duty?.site?.latitude ?? null,
+    siteLongitude: duty?.site?.longitude ?? null,
+    radiusM: duty?.site?.geofenceRadiusM ?? null,
+    accuracyM: gps.accuracyMeters,
+    gpsSource: gps.source,
+  });
 
   // Review 2026-11-25 (HIGH): re-pressing "Clock in" while a CLOCK_IN for
   // this site is still queued must not mint a second, distinct event — the
@@ -38,6 +51,7 @@ export async function enqueueDemoClockIn(): Promise<{
       row: pending,
       gps,
       disclaimer: `${DEVICE_TIME_DISCLAIMER} ${GPS_DISCLAIMER}`,
+      geofence: fence,
     };
   }
 
@@ -51,12 +65,15 @@ export async function enqueueDemoClockIn(): Promise<{
     shiftId: duty?.shift?.id,
     latitude: gps.latitude,
     longitude: gps.longitude,
+    accuracyMeters: gps.accuracyMeters,
+    gpsSource: gps.source,
   });
 
   return {
     row,
     gps,
     disclaimer: `${DEVICE_TIME_DISCLAIMER} ${GPS_DISCLAIMER}`,
+    geofence: fence,
   };
 }
 

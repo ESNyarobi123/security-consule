@@ -96,6 +96,10 @@ export type Site = {
   customerId?: string | null;
   code: string;
   name: string;
+  /** LINDO — the site pin and the radius of its protected area. */
+  latitude?: number | null;
+  longitude?: number | null;
+  geofenceRadiusM?: number;
   isActive: boolean;
 };
 
@@ -147,6 +151,10 @@ export type AttendanceRecord = {
   clockInMethod: string;
   clockOutMethod?: string | null;
   geofenceWarning: boolean;
+  /** LINDO — structured clock-in geofence outcome. */
+  geofence?: 'INSIDE' | 'OUTSIDE' | 'UNKNOWN' | null;
+  distanceM?: number | null;
+  gpsSource?: string | null;
   isLate: boolean;
   lateMinutes: number;
   isOvertime: boolean;
@@ -224,6 +232,10 @@ export const createSite = (
     name: string;
     customerId?: string;
     address?: string;
+    /** LINDO — both coordinates together, or neither. */
+    latitude?: number;
+    longitude?: number;
+    geofenceRadiusM?: number;
   },
   token?: string,
 ) =>
@@ -232,6 +244,55 @@ export const createSite = (
     body: JSON.stringify(body),
     token,
   });
+
+export const updateSite = (
+  siteId: string,
+  body: {
+    name?: string;
+    address?: string | null;
+    isActive?: boolean;
+    latitude?: number | null;
+    longitude?: number | null;
+    geofenceRadiusM?: number;
+  },
+  token?: string,
+) =>
+  coreFetch<Site>(`/api/v1/enterprise/sites/${siteId}`, {
+    method: 'PATCH',
+    body: JSON.stringify(body),
+    token,
+  });
+
+/** LINDO — one row per guard on duty, with the last known position. */
+export type LiveLocation = {
+  attendanceId: string;
+  guardId: string;
+  employeeNumber?: string | null;
+  guardName?: string | null;
+  siteId: string;
+  siteCode?: string | null;
+  siteName?: string | null;
+  clockInAt: string;
+  lastSeenAt?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  distanceM?: number | null;
+  geofence?: 'INSIDE' | 'OUTSIDE' | 'UNKNOWN' | null;
+  gpsSource?: string | null;
+  stale: boolean;
+};
+
+export const listLiveLocations = (
+  params?: { siteId?: string },
+  token?: string,
+) => {
+  const q = params?.siteId
+    ? `?${new URLSearchParams({ siteId: params.siteId })}`
+    : '';
+  return coreFetch<LiveLocation[]>(`/api/v1/attendance/live-locations${q}`, {
+    token,
+  });
+};
 
 /** Module 27-A — site access points (gates) for Branch Ops. */
 export type GateType = 'PEDESTRIAN' | 'VEHICLE' | 'MIXED';
