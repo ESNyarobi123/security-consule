@@ -1,12 +1,16 @@
 'use client';
 
 import {
+  ALERTNESS_FREQUENCY_CHOICES,
+  SHIFT_DURATION_PRESETS_H,
   createShift,
   listGuards,
+  listShiftableStaff,
   listShifts,
   listSites,
   type Guard,
   type Shift,
+  type ShiftableStaff,
   type Site,
 } from '@pssms/api-client';
 import {
@@ -131,6 +135,29 @@ export default function BranchShiftsPage() {
                 label: 'End',
                 render: (r) => formatDateTime(r.endAt),
               },
+              {
+                key: 'durationHours',
+                label: 'Length',
+                render: (r) =>
+                  r.durationHours != null ? `${r.durationHours}h` : '—',
+              },
+              {
+                key: 'alertnessFrequencyMinutes',
+                label: 'Alertness',
+                render: (r) =>
+                  r.alertnessFrequencyMinutes
+                    ? `every ${r.alertnessFrequencyMinutes}m`
+                    : '—',
+              },
+              {
+                key: 'assignments',
+                label: 'Team',
+                render: (r) => (
+                  <span className="text-xs text-[#605e5c]">
+                    {(r.assignments ?? []).length} assigned
+                  </span>
+                ),
+              },
             ]}
           />
         )}
@@ -176,9 +203,18 @@ function CreateShiftModal({
   const [guardIds, setGuardIds] = useState<string[]>(
     guards[0]?.id ? [guards[0].id] : [],
   );
+  const [employeeIds, setEmployeeIds] = useState<string[]>([]);
+  const [staff, setStaff] = useState<ShiftableStaff[]>([]);
+  const [frequencyMinutes, setFrequencyMinutes] = useState<number>(120);
   const [instructions, setInstructions] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    void listShiftableStaff()
+      .then(setStaff)
+      .catch(() => setStaff([]));
+  }, []);
 
   function toggleGuard(id: string) {
     setGuardIds((prev) =>
@@ -186,10 +222,23 @@ function CreateShiftModal({
     );
   }
 
+  function toggleStaff(id: string) {
+    setEmployeeIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+    );
+  }
+
+  /** Marekebisho #4 — presets rewrite the end time from the current start. */
+  function applyPreset(hours: number) {
+    const start = new Date(startAt);
+    if (Number.isNaN(start.getTime())) return;
+    setEndAt(toLocal(new Date(start.getTime() + hours * 60 * 60 * 1000)));
+  }
+
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
-    if (!guardIds.length) {
-      setError('Select at least one guard');
+    if (!guardIds.length && !employeeIds.length) {
+      setError('Select at least one guard or staff member');
       return;
     }
     setSaving(true);
@@ -201,6 +250,8 @@ function CreateShiftModal({
         startAt: new Date(startAt).toISOString(),
         endAt: new Date(endAt).toISOString(),
         guardIds,
+        ...(employeeIds.length ? { employeeIds } : {}),
+        alertnessFrequencyMinutes: frequencyMinutes,
         instructions: instructions.trim() || undefined,
       });
       await onCreated();
@@ -265,6 +316,49 @@ function CreateShiftModal({
             />
           </label>
         </div>
+        <div>
+          <p className="text-xs font-medium text-[#605e5c]">Duration preset</p>
+          <div className="mt-1 flex flex-wrap gap-1">
+            {SHIFT_DURATION_PRESETS_H.map((h) => {
+              const active =
+                Math.round(
+                  (new Date(endAt).getTime() - new Date(startAt).getTime()) /
+                    3_600_000,
+                ) === h;
+              return (
+                <button
+                  key={h}
+                  type="button"
+                  onClick={() => applyPreset(h)}
+                  className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
+                    active
+                      ? 'bg-[#0078d4] text-white'
+                      : 'bg-white text-[#605e5c] ring-1 ring-[#e1dfdd] hover:bg-[#f3f9fd]'
+                  }`}
+                >
+                  {h}h
+                </button>
+              );
+            })}
+          </div>
+          <p className="mt-1 text-[11px] text-[#8a8886]">
+            Shifts run continuously; the server rejects anything over 48 hours.
+          </p>
+        </div>
+        <label className="block text-xs font-medium text-[#605e5c]">
+          Alertness cadence
+          <select
+            className={`${inputCls} mt-1`}
+            value={frequencyMinutes}
+            onChange={(e) => setFrequencyMinutes(Number(e.target.value))}
+          >
+            {ALERTNESS_FREQUENCY_CHOICES.map((m) => (
+              <option key={m} value={m}>
+                Every {m < 60 ? `${m} minutes` : `${m / 60} hour${m === 60 ? '' : 's'}`}
+              </option>
+            ))}
+          </select>
+        </label>
         <fieldset>
           <legend className="text-xs font-medium text-[#605e5c]">Guards</legend>
           <div className="mt-1 max-h-40 space-y-1 overflow-y-auto rounded border border-[#e1dfdd] p-2">
@@ -284,6 +378,32 @@ function CreateShiftModal({
             ))}
             {guards.length === 0 ? (
               <p className="text-xs text-[#a19f9d]">No guards available</p>
+            ) : null}
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend className="text-xs font-medium text-[#605e5c]">
+            Staff (non-guards)
+          </legend>
+          <div className="mt-1 max-h-40 space-y-1 overflow-y-auto rounded border border-[#e1dfdd] p-2">
+            {staff.map((m) => (
+              <label
+                key={m.id}
+                className="flex cursor-pointer items-center gap-2 text-xs text-[#323130]"
+              >
+                <input
+                  type="checkbox"
+                  checked={employeeIds.includes(m.id)}
+                  onChange={() => toggleStaff(m.id)}
+                />
+                <span className="font-mono">{m.employeeNumber}</span>
+                <span>{m.fullName}</span>
+              </label>
+            ))}
+            {staff.length === 0 ? (
+              <p className="text-xs text-[#a19f9d]">
+                No shiftable staff (excluded roles are hidden)
+              </p>
             ) : null}
           </div>
         </fieldset>

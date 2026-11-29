@@ -2,6 +2,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsArray,
   IsDateString,
+  IsIn,
   IsInt,
   IsNumber,
   IsOptional,
@@ -11,24 +12,54 @@ import {
 } from 'class-validator';
 import { ShiftStatus } from '@prisma/client';
 
+import { ALERTNESS_FREQUENCY_CHOICES } from '../../application/shift-policy';
+
+export { ALERTNESS_FREQUENCY_CHOICES };
+
 export class CreateShiftDto {
   @ApiProperty() @IsString() siteId!: string;
   @ApiProperty({ example: 'Night Shift A' }) @IsString() name!: string;
   @ApiProperty() @IsDateString() startAt!: string;
   @ApiProperty() @IsDateString() endAt!: string;
   @ApiPropertyOptional() @IsOptional() @IsString() instructions?: string;
-  @ApiProperty({ type: [String], description: 'Guard profile IDs' })
+  @ApiProperty({
+    type: [String],
+    description: 'Guard profile IDs (guards and staff together must not be empty)',
+  })
   @IsArray()
   @IsString({ each: true })
   guardIds!: string[];
 
+  @ApiPropertyOptional({
+    type: [String],
+    description:
+      'Employee IDs for non-guard staff. Roles excluded from rostering are rejected.',
+  })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  employeeIds?: string[];
+
   @ApiPropertyOptional() @IsOptional() @IsString() supervisorId?: string;
+
+  @ApiPropertyOptional({
+    description: 'Alertness cadence for this shift, in minutes',
+    enum: ALERTNESS_FREQUENCY_CHOICES,
+  })
+  @IsOptional()
+  @IsInt()
+  @IsIn(ALERTNESS_FREQUENCY_CHOICES as unknown as number[])
+  alertnessFrequencyMinutes?: number;
 }
 
 export class ShiftAssignmentDto {
   @ApiProperty() id!: string;
-  @ApiProperty() guardId!: string;
+  @ApiPropertyOptional({ description: 'Guard profile id (null for staff)' })
+  guardId?: string | null;
+  @ApiPropertyOptional({ description: 'Employee id (null for guards)' })
+  employeeId?: string | null;
   @ApiPropertyOptional() employeeNumber?: string | null;
+  @ApiPropertyOptional() fullName?: string | null;
   @ApiProperty() status!: string;
   @ApiPropertyOptional() supervisorId?: string | null;
   @ApiProperty() assignedAt!: Date;
@@ -41,8 +72,39 @@ export class ShiftResponseDto {
   @ApiProperty() startAt!: Date;
   @ApiProperty() endAt!: Date;
   @ApiProperty({ enum: ShiftStatus }) status!: ShiftStatus;
+  @ApiPropertyOptional() durationHours?: number | null;
+  @ApiPropertyOptional() alertnessFrequencyMinutes?: number | null;
   @ApiPropertyOptional({ type: [ShiftAssignmentDto] })
   assignments?: ShiftAssignmentDto[];
+}
+
+/** Marekebisho #5 — replace a guard's off days for one calendar month. */
+export class SetOffDaysDto {
+  @ApiProperty({ description: 'Guard profile id' })
+  @IsString()
+  guardId!: string;
+
+  @ApiProperty({ example: '2026-12', description: 'Calendar month YYYY-MM' })
+  @IsString()
+  month!: string;
+
+  @ApiProperty({
+    type: [Number],
+    description: 'Days of the month (1–31). At most 4.',
+  })
+  @IsArray()
+  @IsInt({ each: true })
+  days!: number[];
+
+  @ApiPropertyOptional() @IsOptional() @IsString() note?: string;
+}
+
+export class OffDayResponseDto {
+  @ApiProperty() id!: string;
+  @ApiProperty() guardId!: string;
+  @ApiPropertyOptional() employeeNumber?: string | null;
+  @ApiProperty({ example: '2026-12-04' }) date!: string;
+  @ApiPropertyOptional() note?: string | null;
 }
 
 export class ReplaceShiftAssignmentDto {

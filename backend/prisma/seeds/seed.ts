@@ -30,6 +30,11 @@ async function main() {
     { code: 'audit.read', name: 'Read audit logs', module: 'audit' },
     { code: 'guards.manage', name: 'Manage guards', module: 'workforce' },
     { code: 'operations.manage', name: 'Manage operations', module: 'operations' },
+    {
+      code: 'inspection.report',
+      name: 'File a site inspection / occurrence note (geofenced)',
+      module: 'operations',
+    },
     { code: 'attendance.manage', name: 'Manage attendance', module: 'attendance' },
     { code: 'incidents.manage', name: 'Manage incidents', module: 'incidents' },
     { code: 'access.manage', name: 'Manage customer access', module: 'access-control' },

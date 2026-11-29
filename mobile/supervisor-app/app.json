@@ -15,7 +15,10 @@
     },
     "ios": {
       "supportsTablet": false,
-      "bundleIdentifier": "tz.co.highlink.supervisor"
+      "bundleIdentifier": "tz.co.highlink.supervisor",
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "HIGHLINK Supervisor records where an inspection or handover note was filed."
+      }
     },
     "android": {
       "adaptiveIcon": {
@@ -23,12 +26,23 @@
         "backgroundColor": "#0B1F3A"
       },
       "package": "tz.co.highlink.supervisor",
-      "permissions": ["INTERNET", "ACCESS_NETWORK_STATE"]
+      "permissions": [
+        "INTERNET",
+        "ACCESS_NETWORK_STATE",
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION"
+      ]
     },
     "plugins": [
       "expo-router",
       "expo-secure-store",
-      "expo-font"
+      "expo-font",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "HIGHLINK Supervisor records where an inspection was filed."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true

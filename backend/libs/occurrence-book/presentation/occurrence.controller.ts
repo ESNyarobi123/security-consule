@@ -39,7 +39,9 @@ export class OccurrenceController {
   constructor(private readonly service: OccurrenceService) {}
 
   @Post()
-  @RequireAnyPermissions('operations.manage', 'attendance.manage')
+  // Marekebisho #2 — `inspection.report` lets CEO/CMD and other inspecting
+  // officers file without the broad operations.manage capability.
+  @RequireAnyPermissions('operations.manage', 'attendance.manage', 'inspection.report')
   @ApiOperation({
     summary: 'Create occurrence book entry (append-only)',
     description: 'Original entries are never edited — use correct endpoint.',

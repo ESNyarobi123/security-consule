@@ -41,3 +41,4 @@ export * from './guards/permissions.guard';
 export * from './decorators/service-user.decorator';
 export * from './utils/jwt-secret.util';
 export * from './utils/http-surface.util';
+export * from './utils/alertness-policy.util';

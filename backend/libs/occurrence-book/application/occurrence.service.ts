@@ -7,6 +7,7 @@ import {
 import {
   PrismaService,
   AuthUser,
+  evaluateGeofence,
   assertSiteAccess,
   isGuardSelfScoped,
   siteScopeWhere,
@@ -35,6 +36,12 @@ type OccurrenceRow = {
   createdAt: Date;
   parentEntryId?: string | null;
   approvedBy?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  distanceM?: number | null;
+  geofence?: string | null;
+  accuracyM?: number | null;
+  gpsSource?: string | null;
 };
 
 @Injectable()
@@ -72,10 +79,31 @@ export class OccurrenceService {
   ): Promise<OccurrenceResponseDto> {
     const site = await this.prisma.site.findFirst({
       where: { id: dto.siteId, organizationId: user.organizationId },
-      select: { id: true, code: true, name: true },
+      select: {
+        id: true,
+        code: true,
+        name: true,
+        latitude: true,
+        longitude: true,
+        geofenceRadiusM: true,
+      },
     });
     if (!site) throw new NotFoundException('Site not found');
     assertSiteAccess(user, dto.siteId);
+
+    // Marekebisho #2 — an inspection records whether the officer was inside
+    // the site's LINDO when they filed it. Never blocks: outside is recorded.
+    const fence = dto.gps
+      ? evaluateGeofence({
+          latitude: dto.gps.latitude,
+          longitude: dto.gps.longitude,
+          siteLatitude: site.latitude,
+          siteLongitude: site.longitude,
+          radiusM: site.geofenceRadiusM,
+          accuracyM: dto.gps.accuracyMeters ?? null,
+          gpsSource: dto.gps.source ?? 'live',
+        })
+      : null;
 
     const entry = await this.prisma.occurrenceEntry.create({
       data: {
@@ -85,6 +113,12 @@ export class OccurrenceService {
         category: dto.category.trim(),
         description: dto.description.trim(),
         recordedAt: new Date(dto.recordedAt),
+        latitude: dto.gps?.latitude ?? null,
+        longitude: dto.gps?.longitude ?? null,
+        distanceM: fence?.distanceM ?? null,
+        geofence: fence?.status ?? null,
+        accuracyM: dto.gps?.accuracyMeters ?? null,
+        gpsSource: dto.gps?.source ?? null,
       },
     });
 
@@ -94,7 +128,7 @@ export class OccurrenceService {
       action: 'occurrence.created',
       resourceType: 'OccurrenceEntry',
       resourceId: entry.id,
-      after: entry,
+      after: { ...entry, geofenceReason: fence?.reason ?? null },
     });
 
     const names = await this.userNames(user.organizationId, [user.id]);
@@ -350,6 +384,12 @@ export class OccurrenceService {
       approvedBy: e.approvedBy ?? null,
       approvedByName: (e.approvedBy && names?.get(e.approvedBy)) || null,
       recordedAt: e.recordedAt,
+      latitude: e.latitude ?? null,
+      longitude: e.longitude ?? null,
+      distanceM: e.distanceM ?? null,
+      geofence: e.geofence ?? null,
+      accuracyM: e.accuracyM ?? null,
+      gpsSource: e.gpsSource ?? null,
       createdAt: e.createdAt,
     };
   }

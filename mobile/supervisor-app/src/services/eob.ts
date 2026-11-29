@@ -1,4 +1,5 @@
 import { apiRequest } from '@/services/api';
+import { getInspectionGps } from '@/services/location';
 
 export type EobEntry = {
   id: string;
@@ -26,6 +27,8 @@ export async function createInspection(
   siteId: string,
   description: string,
 ): Promise<EobEntry> {
+  // Marekebisho #2 — record where the officer was; UNKNOWN when no fix.
+  const gps = await getInspectionGps();
   return apiRequest<EobEntry>('/occurrence-book', {
     method: 'POST',
     body: {
@@ -33,6 +36,18 @@ export async function createInspection(
       category: 'SUPERVISOR_COMMENT',
       description,
       recordedAt: new Date().toISOString(),
+      ...(gps
+        ? {
+            gps: {
+              latitude: gps.latitude,
+              longitude: gps.longitude,
+              ...(gps.accuracyMeters != null
+                ? { accuracyMeters: gps.accuracyMeters }
+                : {}),
+              source: gps.source,
+            },
+          }
+        : {}),
     },
   });
 }

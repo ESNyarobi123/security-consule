@@ -100,6 +100,8 @@ export default function BranchAttendancePage() {
   const [formGuardId, setFormGuardId] = useState('');
   const [formSiteId, setFormSiteId] = useState('');
   const [formAt, setFormAt] = useState(() => plusMinutesLocalIso(30));
+  // Marekebisho #3 — 0 = one-off check at "Due at"; otherwise a cadence.
+  const [scheduleFrequency, setScheduleFrequency] = useState(0);
   const [formClockInGuardId, setFormClockInGuardId] = useState('');
   const [formClockInSiteId, setFormClockInSiteId] = useState('');
   const [formClockInRemarks, setFormClockInRemarks] = useState('');
@@ -269,6 +271,7 @@ export default function BranchAttendancePage() {
     setFormGuardId(guards[0]?.id ?? '');
     setFormSiteId(siteId || sites[0]?.id || '');
     setFormAt(plusMinutesLocalIso(30));
+    setScheduleFrequency(0);
     setScheduleOpen(true);
   }
 
@@ -307,7 +310,8 @@ export default function BranchAttendancePage() {
 
   async function submitSchedule(e: FormEvent) {
     e.preventDefault();
-    if (!formGuardId || !formSiteId || !formAt) return;
+    if (!formGuardId || !formSiteId) return;
+    if (!scheduleFrequency && !formAt) return;
     setSaving(true);
     setError(null);
     setInfo(null);
@@ -315,11 +319,15 @@ export default function BranchAttendancePage() {
       const created = await scheduleAlertness({
         guardId: formGuardId,
         siteId: formSiteId,
-        scheduledAt: localInputToIso(formAt),
+        ...(scheduleFrequency
+          ? { frequencyMinutes: scheduleFrequency }
+          : { scheduledAt: localInputToIso(formAt) }),
       });
       setScheduleOpen(false);
       setInfo(
-        `Scheduled ${created.referenceNumber ?? 'check'} — guard must confirm on app.`,
+        created.series
+          ? `Scheduled ${created.scheduled ?? 0} checks every ${created.frequencyMinutes} minutes — guard confirms each on the app.`
+          : `Scheduled ${created.referenceNumber ?? 'check'} — guard must confirm on app.`,
       );
       await refresh();
     } catch (err) {
@@ -992,16 +1000,38 @@ export default function BranchAttendancePage() {
             </div>
             <div>
               <label className="text-sm font-medium text-[#323130]">
-                Due at
+                Cadence
               </label>
-              <input
+              <select
                 className={inputCls}
-                type="datetime-local"
-                value={formAt}
-                onChange={(e) => setFormAt(e.target.value)}
-                required
-              />
+                value={scheduleFrequency}
+                onChange={(e) => setScheduleFrequency(Number(e.target.value))}
+              >
+                <option value={0}>One-off check (pick a time)</option>
+                <option value={30}>Every 30 minutes</option>
+                <option value={60}>Every 1 hour</option>
+                <option value={120}>Every 2 hours</option>
+                <option value={180}>Every 3 hours</option>
+                <option value={240}>Every 4 hours</option>
+              </select>
+              <p className="mt-1 text-[11px] text-[#8a8886]">
+                A cadence generates checks across the guard&apos;s duty window
+                (shift end, otherwise 8 hours).
+              </p>
             </div>
+            {!scheduleFrequency ? (
+              <div>
+                <label className="text-sm font-medium text-[#323130]">
+                  Due at
+                </label>
+                <input
+                  className={inputCls}
+                  type="datetime-local"
+                  value={formAt}
+                  onChange={(e) => setFormAt(e.target.value)}
+                />
+              </div>
+            ) : null}
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"

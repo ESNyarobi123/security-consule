@@ -88,6 +88,31 @@ export class AlertnessService {
       if (!shift) throw new BadRequestException('Shift not found for this site');
     }
 
+    // Marekebisho #3 — with a cadence, schedule the whole series across the
+    // duty window (shift end, else 8h from now) instead of a single check.
+    if (dto.frequencyMinutes) {
+      const series = await this.scheduleForDuty({
+        organizationId: user.organizationId,
+        actorId: user.id,
+        guardId: dto.guardId,
+        siteId: dto.siteId,
+        shiftId: dto.shiftId,
+        clockInAt: new Date(),
+        frequencyMinutes: dto.frequencyMinutes,
+      });
+      return {
+        series: true as const,
+        frequencyMinutes: dto.frequencyMinutes,
+        ...series,
+      };
+    }
+
+    if (!dto.scheduledAt) {
+      throw new BadRequestException({
+        error: 'MISSING_SCHEDULED_AT',
+        message: 'Provide scheduledAt, or frequencyMinutes to schedule a series',
+      });
+    }
     return this.createCheck({
       organizationId: user.organizationId,
       actorId: user.id,
@@ -112,6 +137,8 @@ export class AlertnessService {
     siteId: string;
     shiftId?: string | null;
     clockInAt: Date;
+    /** Marekebisho #3 — cadence chosen by the scheduler (30/60/120/180/240). */
+    frequencyMinutes?: number | null;
   }): Promise<{ scheduled: number; referenceNumbers: string[]; skipped: boolean }> {
     if (process.env.ALERTNESS_AUTO_SCHEDULE_ON_CLOCK_IN === 'false') {
       return { scheduled: 0, referenceNumbers: [], skipped: true };
@@ -129,33 +156,13 @@ export class AlertnessService {
       return { scheduled: 0, referenceNumbers: [], skipped: true };
     }
 
-    const intervalMin = Number(
-      process.env.ALERTNESS_INTERVAL_MINUTES ?? '120',
-    );
-    const intervalMs =
-      (Number.isFinite(intervalMin) && intervalMin > 0 ? intervalMin : 120) *
-      60_000;
-    const randomize = process.env.ALERTNESS_RANDOMIZE !== 'false';
-    const jitterMin = Number(
-      process.env.ALERTNESS_RANDOM_JITTER_MINUTES ?? '30',
-    );
-    const jitterMs =
-      (Number.isFinite(jitterMin) && jitterMin >= 0 ? jitterMin : 30) * 60_000;
-    const defaultDutyHours = Number(
-      process.env.ALERTNESS_DEFAULT_DUTY_HOURS ?? '8',
-    );
-    const dutyMs =
-      (Number.isFinite(defaultDutyHours) && defaultDutyHours > 0
-        ? defaultDutyHours
-        : 8) *
-      60 *
-      60_000;
-    const maxChecks = Math.min(
-      Number(process.env.ALERTNESS_MAX_CHECKS_PER_DUTY ?? '6') || 6,
-      12,
-    );
+    // Cadence precedence: explicit request → shift setting → env default.
+    const envInterval = Number(process.env.ALERTNESS_INTERVAL_MINUTES ?? '120');
+    const defaultInterval =
+      Number.isFinite(envInterval) && envInterval > 0 ? envInterval : 120;
 
-    let windowEnd = new Date(input.clockInAt.getTime() + dutyMs);
+    let windowEnd = new Date(input.clockInAt.getTime() + 8 * 60 * 60_000);
+    let shiftFrequency: number | null = null;
     if (input.shiftId) {
       const shift = await this.prisma.shift.findFirst({
         where: {
@@ -163,12 +170,52 @@ export class AlertnessService {
           organizationId: input.organizationId,
           siteId: input.siteId,
         },
-        select: { endAt: true },
+        select: { endAt: true, alertnessFrequencyMinutes: true },
       });
       if (shift?.endAt && shift.endAt > input.clockInAt) {
         windowEnd = shift.endAt;
       }
+      shiftFrequency = shift?.alertnessFrequencyMinutes ?? null;
     }
+    if (!input.shiftId) {
+      const defaultDutyHours = Number(
+        process.env.ALERTNESS_DEFAULT_DUTY_HOURS ?? '8',
+      );
+      if (Number.isFinite(defaultDutyHours) && defaultDutyHours > 0) {
+        windowEnd = new Date(
+          input.clockInAt.getTime() + defaultDutyHours * 60 * 60_000,
+        );
+      }
+    }
+
+    const chosenInterval =
+      input.frequencyMinutes && input.frequencyMinutes > 0
+        ? input.frequencyMinutes
+        : (shiftFrequency ?? defaultInterval);
+    const intervalMs = chosenInterval * 60_000;
+
+    const randomize = process.env.ALERTNESS_RANDOMIZE !== 'false';
+    const jitterMin = Number(process.env.ALERTNESS_RANDOM_JITTER_MINUTES ?? '30');
+    const envJitterMs =
+      (Number.isFinite(jitterMin) && jitterMin >= 0 ? jitterMin : 30) * 60_000;
+    // A 30-minute cadence cannot take a ±30-minute jitter — clamp to just
+    // under half the interval so slots never reorder or overlap.
+    const jitterMs = Math.max(
+      0,
+      Math.min(envJitterMs, Math.floor(intervalMs / 2) - 60_000),
+    );
+
+    // Checks are derived from the window, not a fixed count: 30 minutes over
+    // 8 hours needs 16 checks, which the old cap of 6 silently truncated.
+    const envMax = Number(process.env.ALERTNESS_MAX_CHECKS_PER_DUTY ?? '0');
+    const windowSlots = Math.max(
+      1,
+      Math.ceil((windowEnd.getTime() - input.clockInAt.getTime()) / intervalMs),
+    );
+    const maxChecks = Math.min(
+      Number.isFinite(envMax) && envMax > 0 ? envMax : windowSlots,
+      96,
+    );
 
     const upcoming = await this.prisma.alertnessCheck.count({
       where: {

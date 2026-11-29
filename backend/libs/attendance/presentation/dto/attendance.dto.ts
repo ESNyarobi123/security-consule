@@ -3,6 +3,8 @@ import {
   ArrayMaxSize,
   IsArray,
   IsDateString,
+  IsIn,
+  IsInt,
   IsEnum,
   IsNumber,
   IsObject,
@@ -13,6 +15,7 @@ import {
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { AttendanceMethod, IncidentSeverity } from '@prisma/client';
+import { ALERTNESS_FREQUENCY_CHOICES } from '@pssms/shared';
 
 export class GpsDto {
   @ApiProperty() @IsNumber() latitude!: number;
@@ -48,6 +51,15 @@ export class ClockInDto {
   @IsOptional()
   @IsString()
   clientEventId?: string;
+
+  @ApiPropertyOptional({
+    description: 'Alertness cadence in minutes (30/60/120/180/240)',
+    enum: ALERTNESS_FREQUENCY_CHOICES,
+  })
+  @IsOptional()
+  @IsInt()
+  @IsIn(ALERTNESS_FREQUENCY_CHOICES as unknown as number[])
+  frequencyMinutes?: number;
 }
 
 export class SupervisorClockInDto {
@@ -69,6 +81,15 @@ export class SupervisorClockInDto {
   @ValidateNested()
   @Type(() => GpsDto)
   gps?: GpsDto;
+
+  @ApiPropertyOptional({
+    description: 'Alertness cadence in minutes (30/60/120/180/240)',
+    enum: ALERTNESS_FREQUENCY_CHOICES,
+  })
+  @IsOptional()
+  @IsInt()
+  @IsIn(ALERTNESS_FREQUENCY_CHOICES as unknown as number[])
+  frequencyMinutes?: number;
 }
 
 export class ClockOutDto {
@@ -250,7 +271,16 @@ export class ScheduleAlertnessDto {
   @ApiProperty() @IsString() guardId!: string;
   @ApiProperty() @IsString() siteId!: string;
   @ApiPropertyOptional() @IsOptional() @IsString() shiftId?: string;
-  @ApiProperty() @IsDateString() scheduledAt!: string;
+  /** Required only when frequencyMinutes is not given. */
+  @ApiPropertyOptional() @IsOptional() @IsDateString() scheduledAt?: string;
+  @ApiPropertyOptional({
+    description: 'Alertness cadence in minutes (30/60/120/180/240)',
+    enum: ALERTNESS_FREQUENCY_CHOICES,
+  })
+  @IsOptional()
+  @IsInt()
+  @IsIn(ALERTNESS_FREQUENCY_CHOICES as unknown as number[])
+  frequencyMinutes?: number;
 }
 
 /** Module 10-B — optional supervisor note when marking missed. */

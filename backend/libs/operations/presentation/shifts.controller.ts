@@ -35,6 +35,14 @@ export class ShiftsController {
     return this.service.create(dto, user);
   }
 
+  @Get('shiftable-staff')
+  @ApiOperation({
+    summary: 'Staff who may be rostered (excluded roles filtered out)',
+  })
+  listShiftableStaff(@CurrentUser() user: AuthUser) {
+    return this.service.listShiftableStaff(user);
+  }
+
   @Get()
   @ApiOperation({ summary: 'List shifts' })
   @ApiQuery({ name: 'siteId', required: false })

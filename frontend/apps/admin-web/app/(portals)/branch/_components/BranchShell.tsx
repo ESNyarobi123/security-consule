@@ -45,6 +45,11 @@ export const BRANCH_TABS = [
     permission: 'operations.manage',
   },
   {
+    href: '/branch/off-days',
+    label: 'Off days',
+    permission: 'operations.manage',
+  },
+  {
     href: '/branch/alerts',
     label: 'Field alerts',
     permission: 'operations.manage',

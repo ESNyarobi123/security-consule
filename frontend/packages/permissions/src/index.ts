@@ -104,6 +104,12 @@ export const ADMIN_PORTALS: NavItem[] = [
     permission: 'operations.manage',
     group: 'Field',
   },
+  {
+    href: '/branch/off-days',
+    label: 'Off days',
+    permission: 'operations.manage',
+    group: 'Field',
+  },
   { href: '/branch/alerts', label: 'Field alerts', permission: 'operations.manage', group: 'Field' },
   {
     href: '/branch/eob',

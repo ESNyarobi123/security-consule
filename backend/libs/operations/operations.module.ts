@@ -8,11 +8,13 @@ import { ShiftsService } from './application/shifts.service';
 import { CheckpointsService } from './application/checkpoints.service';
 import { PatrolRoutesService } from './application/patrol-routes.service';
 import { DeploymentsService } from './application/deployments.service';
+import { OffDaysService } from './application/off-days.service';
 import { OperationsController } from './presentation/operations.controller';
 import { ShiftsController } from './presentation/shifts.controller';
 import { CheckpointsController } from './presentation/checkpoints.controller';
 import { PatrolRoutesController } from './presentation/patrol-routes.controller';
 import { DeploymentsController } from './presentation/deployments.controller';
+import { OffDaysController } from './presentation/off-days.controller';
 
 @Module({
   imports: [AuditModule, NotificationsModule, FinanceModule],
@@ -22,6 +24,7 @@ import { DeploymentsController } from './presentation/deployments.controller';
     CheckpointsController,
     PatrolRoutesController,
     DeploymentsController,
+    OffDaysController,
   ],
   providers: [
     BranchDeskService,
@@ -30,6 +33,7 @@ import { DeploymentsController } from './presentation/deployments.controller';
     CheckpointsService,
     PatrolRoutesService,
     DeploymentsService,
+    OffDaysService,
   ],
   exports: [
     OperationsReportsService,
@@ -37,6 +41,7 @@ import { DeploymentsController } from './presentation/deployments.controller';
     CheckpointsService,
     PatrolRoutesService,
     DeploymentsService,
+    OffDaysService,
   ],
 })
 export class OperationsModule {}

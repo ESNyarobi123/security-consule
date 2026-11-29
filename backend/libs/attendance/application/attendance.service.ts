@@ -178,6 +178,7 @@ export class AttendanceService {
         clockInGeofence: fence.status,
         clockInAccuracyM: dto.gps.accuracyMeters ?? null,
         clockInGpsSource: dto.gps.source ?? null,
+        alertnessFrequencyMinutes: dto.frequencyMinutes ?? null,
         deviceClockInAt: deviceTime,
         serverReceivedAt: serverNow,
         clientEventId: dto.clientEventId,
@@ -199,6 +200,7 @@ export class AttendanceService {
       siteId: dto.siteId,
       shiftId: dto.shiftId,
       clockInAt: serverNow,
+      frequencyMinutes: dto.frequencyMinutes ?? null,
     });
 
     await this.audit.record({
@@ -310,6 +312,7 @@ export class AttendanceService {
         clockInGeofence: fence.status,
         clockInAccuracyM: dto.gps?.accuracyMeters ?? null,
         clockInGpsSource: dto.gps?.source ?? (noGps ? 'supervisor_no_gps' : null),
+        alertnessFrequencyMinutes: dto.frequencyMinutes ?? null,
         deviceClockInAt: serverNow,
         serverReceivedAt: serverNow,
         remarks: remarkParts.length ? remarkParts.join('; ') : undefined,
@@ -334,6 +337,7 @@ export class AttendanceService {
       siteId: dto.siteId,
       shiftId: dto.shiftId,
       clockInAt: serverNow,
+      frequencyMinutes: dto.frequencyMinutes ?? null,
     });
 
     await this.audit.record({

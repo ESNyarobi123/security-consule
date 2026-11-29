@@ -2,11 +2,14 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsDateString,
   IsIn,
+  IsNumber,
   IsOptional,
   IsString,
   IsUUID,
   MinLength,
+  ValidateNested,
 } from 'class-validator';
+import { Type } from 'class-transformer';
 
 /**
  * EOB event category catalog (design §30): handover notes, visitor issues,
@@ -53,6 +56,17 @@ export class EobCategoryOptionDto {
   @ApiProperty({ example: 'Guard handover note' }) label!: string;
 }
 
+/** Marekebisho #2 — the officer's position when the inspection is filed. */
+export class OccurrenceGpsDto {
+  @ApiProperty() @IsNumber() latitude!: number;
+  @ApiProperty() @IsNumber() longitude!: number;
+  @ApiPropertyOptional() @IsOptional() @IsNumber() accuracyMeters?: number;
+  @ApiPropertyOptional({ enum: ['live', 'cached', 'fallback_demo'] })
+  @IsOptional()
+  @IsString()
+  source?: string;
+}
+
 export class CreateOccurrenceDto {
   @ApiProperty()
   @IsUUID()
@@ -71,6 +85,14 @@ export class CreateOccurrenceDto {
   @ApiProperty()
   @IsDateString()
   recordedAt!: string;
+
+  /** Optional: when sent, the entry records whether the officer was inside
+   *  the site's LINDO (geofence). */
+  @ApiPropertyOptional({ type: OccurrenceGpsDto })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => OccurrenceGpsDto)
+  gps?: OccurrenceGpsDto;
 }
 
 export class CorrectOccurrenceDto {
@@ -112,6 +134,14 @@ export class OccurrenceResponseDto {
   @ApiPropertyOptional({ description: 'Approver full name', nullable: true })
   approvedByName?: string | null;
   @ApiProperty() recordedAt!: Date;
+  /** Marekebisho #2 — where the officer was when filing. */
+  @ApiPropertyOptional() latitude?: number | null;
+  @ApiPropertyOptional() longitude?: number | null;
+  @ApiPropertyOptional() distanceM?: number | null;
+  @ApiPropertyOptional({ enum: ['INSIDE', 'OUTSIDE', 'UNKNOWN'] })
+  geofence?: string | null;
+  @ApiPropertyOptional() accuracyM?: number | null;
+  @ApiPropertyOptional() gpsSource?: string | null;
   @ApiProperty() createdAt!: Date;
 }
 

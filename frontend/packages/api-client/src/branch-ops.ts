@@ -123,7 +123,27 @@ export type Shift = {
   startAt: string;
   endAt: string;
   status: string;
+  /** Marekebisho 2026-11-29 — roster + alertness cadence. */
+  durationHours?: number | null;
+  alertnessFrequencyMinutes?: number | null;
+  assignments?: ShiftAssignmentRow[];
 };
+
+export type ShiftAssignmentRow = {
+  id: string;
+  guardId?: string | null;
+  employeeId?: string | null;
+  employeeNumber?: string | null;
+  fullName?: string | null;
+  status: string;
+  supervisorId?: string | null;
+  assignedAt: string;
+};
+
+/** The five cadences the scheduler may pick, in minutes. */
+export const ALERTNESS_FREQUENCY_CHOICES = [30, 60, 120, 180, 240] as const;
+/** The five roster duration presets, in hours. */
+export const SHIFT_DURATION_PRESETS_H = [8, 12, 24, 36, 48] as const;
 
 export type FieldAlert = {
   id: string;
@@ -310,6 +330,54 @@ export type SiteGate = {
   createdAt: string;
 };
 
+
+/** Marekebisho #6 — staff who may be rostered (excluded roles filtered). */
+export type ShiftableStaff = {
+  id: string;
+  fullName: string;
+  employeeNumber: string;
+  employmentType: string;
+};
+
+export const listShiftableStaff = (token?: string) =>
+  coreFetch<ShiftableStaff[]>('/api/v1/operations/shifts/shiftable-staff', {
+    token,
+  });
+
+/** Marekebisho #5 — dated off days, at most 4 per guard per month. */
+export type OffDay = {
+  id: string;
+  guardId: string;
+  employeeNumber?: string | null;
+  date: string;
+  note?: string | null;
+};
+
+export const listOffDays = (
+  params: { month: string; guardId?: string },
+  token?: string,
+) => {
+  const sp = new URLSearchParams({ month: params.month });
+  if (params.guardId) sp.set('guardId', params.guardId);
+  return coreFetch<OffDay[]>(`/api/v1/operations/off-days?${sp}`, { token });
+};
+
+export const setOffDays = (
+  body: { guardId: string; month: string; days: number[]; note?: string },
+  token?: string,
+) =>
+  coreFetch<OffDay[]>('/api/v1/operations/off-days', {
+    method: 'POST',
+    body: JSON.stringify(body),
+    token,
+  });
+
+export const deleteOffDay = (id: string, token?: string) =>
+  coreFetch<{ deleted: boolean }>(`/api/v1/operations/off-days/${id}`, {
+    method: 'DELETE',
+    token,
+  });
+
 export const listGates = (
   params?: { siteId?: string; active?: boolean },
   token?: string,
@@ -393,7 +461,10 @@ export const createShift = (
     endAt: string;
     instructions?: string;
     guardIds: string[];
+    /** Non-guard staff (roles excluded from shifts are rejected). */
+    employeeIds?: string[];
     supervisorId?: string;
+    alertnessFrequencyMinutes?: number;
   },
   token?: string,
 ) =>
@@ -516,16 +587,27 @@ export const listPendingAlertness = (
   );
 };
 
+/** Either a single check or a generated series (when frequencyMinutes is set). */
+export type ScheduleAlertnessResult = {
+  referenceNumber?: string;
+  series?: boolean;
+  scheduled?: number;
+  frequencyMinutes?: number;
+  skipped?: boolean;
+};
+
 export const scheduleAlertness = (
   body: {
     guardId: string;
     siteId: string;
     shiftId?: string;
-    scheduledAt: string;
+    /** Required unless frequencyMinutes is given. */
+    scheduledAt?: string;
+    frequencyMinutes?: number;
   },
   token?: string,
 ) =>
-  coreFetch<PendingAlertness>('/api/v1/attendance/alertness/schedule', {
+  coreFetch<ScheduleAlertnessResult>('/api/v1/attendance/alertness/schedule', {
     method: 'POST',
     body: JSON.stringify(body),
     token,
@@ -630,6 +712,12 @@ export const createOccurrenceEntry = (
     category: string;
     description: string;
     recordedAt: string;
+    gps?: {
+      latitude: number;
+      longitude: number;
+      accuracyMeters?: number;
+      source?: string;
+    };
   },
   token?: string,
 ) =>
