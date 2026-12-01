@@ -4,6 +4,7 @@ import {
   createSite,
   listBranches,
   listSites,
+  updateSite,
   type Branch,
   type Site,
 } from '@pssms/api-client';
@@ -17,6 +18,8 @@ import {
 import {
   Building2,
   CheckCircle2,
+  ExternalLink,
+  LocateFixed,
   MapPin,
   Plus,
   RefreshCw,
@@ -49,6 +52,7 @@ export default function BranchSitesPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
+  const [editing, setEditing] = useState<Site | null>(null);
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [branchFilter, setBranchFilter] = useState<string>('all');
@@ -225,6 +229,7 @@ export default function BranchSitesPage() {
         rows={filtered}
         loading={loading}
         branchLabel={branchLabel}
+        onEdit={canCreateSite ? (site) => setEditing(site) : undefined}
         toolbar={
           <div className="flex flex-col gap-2.5">
             <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
@@ -342,6 +347,17 @@ export default function BranchSitesPage() {
           onClose={() => setCreateOpen(false)}
           onCreated={async () => {
             setCreateOpen(false);
+            await refresh();
+          }}
+        />
+      ) : null}
+
+      {editing ? (
+        <EditSiteModal
+          site={editing}
+          onClose={() => setEditing(null)}
+          onUpdated={async () => {
+            setEditing(null);
             await refresh();
           }}
         />
@@ -531,6 +547,264 @@ function CreateSiteModal({
             disabled={saving || branches.length === 0 || !branchId}
           >
             {saving ? 'Saving…' : 'Create'}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function EditSiteModal({
+  site,
+  onClose,
+  onUpdated,
+}: {
+  site: Site;
+  onClose: () => void;
+  onUpdated: () => Promise<void>;
+}) {
+  const [name, setName] = useState(site.name);
+  const [address, setAddress] = useState(site.address ?? '');
+  const [isActive, setIsActive] = useState(site.isActive);
+  const [latitude, setLatitude] = useState(
+    site.latitude != null ? String(site.latitude) : '',
+  );
+  const [longitude, setLongitude] = useState(
+    site.longitude != null ? String(site.longitude) : '',
+  );
+  const [radius, setRadius] = useState(String(site.geofenceRadiusM ?? 100));
+  const [locating, setLocating] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
+
+  const hasOriginalPin = site.latitude != null && site.longitude != null;
+  const latNum = latitude.trim() ? Number(latitude) : null;
+  const lonNum = longitude.trim() ? Number(longitude) : null;
+  const validPin =
+    latNum !== null &&
+    lonNum !== null &&
+    Number.isFinite(latNum) &&
+    Number.isFinite(lonNum);
+  const mapHref = validPin
+    ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+        `${latNum},${lonNum}`,
+      )}`
+    : null;
+
+  async function useCurrentLocation() {
+    setError(null);
+    setInfo(null);
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setError('Geolocation is not available in this browser.');
+      return;
+    }
+    setLocating(true);
+    try {
+      const position = await new Promise<GeolocationPosition>(
+        (resolve, reject) =>
+          navigator.geolocation.getCurrentPosition(resolve, reject, {
+            enableHighAccuracy: true,
+            timeout: 15000,
+          }),
+      );
+      setLatitude(position.coords.latitude.toFixed(6));
+      setLongitude(position.coords.longitude.toFixed(6));
+      const accuracy = Math.round(position.coords.accuracy);
+      const radiusNum = Number(radius);
+      setInfo(
+        Number.isFinite(radiusNum) && accuracy > radiusNum
+          ? `Pin set from this device (±${accuracy} m), but the accuracy is wider than the ${radiusNum} m radius. Check the pin or increase the radius.`
+          : `Pin set from this device (±${accuracy} m).`,
+      );
+    } catch {
+      setError(
+        'Could not read your location. Allow location access, or paste the coordinates from Google Maps.',
+      );
+    } finally {
+      setLocating(false);
+    }
+  }
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (!name.trim()) {
+      setError('Site name is required.');
+      return;
+    }
+    if ((latNum === null) !== (lonNum === null)) {
+      setError('Provide both latitude and longitude, or clear both.');
+      return;
+    }
+    if (
+      latNum !== null &&
+      (Number.isNaN(latNum) || latNum < -90 || latNum > 90)
+    ) {
+      setError('Latitude must be between -90 and 90.');
+      return;
+    }
+    if (
+      lonNum !== null &&
+      (Number.isNaN(lonNum) || lonNum < -180 || lonNum > 180)
+    ) {
+      setError('Longitude must be between -180 and 180.');
+      return;
+    }
+    const radiusNum = radius.trim() ? Number(radius) : 100;
+    if (!Number.isInteger(radiusNum) || radiusNum < 30 || radiusNum > 5000) {
+      setError('Geofence radius must be a whole number between 30 and 5000 m.');
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      await updateSite(site.id, {
+        name: name.trim(),
+        address: address.trim() || null,
+        isActive,
+        geofenceRadiusM: radiusNum,
+        ...(latNum !== null && lonNum !== null
+          ? { latitude: latNum, longitude: lonNum }
+          : {}),
+        ...(latNum === null && lonNum === null && hasOriginalPin
+          ? { latitude: null, longitude: null }
+          : {}),
+      });
+      await onUpdated();
+    } catch (err) {
+      setError(formatApiError(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Modal title={`Edit site — ${site.code}`} onClose={onClose}>
+      <form onSubmit={onSubmit} className="space-y-3">
+        {error ? (
+          <p className="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+            {error}
+          </p>
+        ) : null}
+        {info ? (
+          <p className="rounded border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900">
+            {info}
+          </p>
+        ) : null}
+        <label className="block text-xs font-medium text-[#605e5c]">
+          Name
+          <input
+            className={`${inputCls} mt-1`}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            required
+          />
+        </label>
+        <label className="block text-xs font-medium text-[#605e5c]">
+          Address (optional)
+          <input
+            className={`${inputCls} mt-1`}
+            value={address}
+            onChange={(e) => setAddress(e.target.value)}
+          />
+        </label>
+        <label className="flex items-center gap-2 text-xs font-medium text-[#605e5c]">
+          <input
+            type="checkbox"
+            checked={isActive}
+            onChange={(e) => setIsActive(e.target.checked)}
+          />
+          Active site
+        </label>
+
+        <fieldset className="rounded-lg border border-[#e1dfdd] p-3">
+          <legend className="px-1 text-xs font-semibold text-[#323130]">
+            LINDO geofence
+          </legend>
+          <p className="text-[11px] text-[#605e5c]">
+            Guards outside this radius are recorded as OUTSIDE and their
+            supervisor is alerted — they are never blocked.
+          </p>
+          <div className="mt-2 grid grid-cols-2 gap-3">
+            <label className="block text-xs font-medium text-[#605e5c]">
+              Latitude
+              <input
+                className={`${inputCls} mt-1`}
+                value={latitude}
+                onChange={(e) => setLatitude(e.target.value)}
+                inputMode="decimal"
+                placeholder="-6.792400"
+              />
+            </label>
+            <label className="block text-xs font-medium text-[#605e5c]">
+              Longitude
+              <input
+                className={`${inputCls} mt-1`}
+                value={longitude}
+                onChange={(e) => setLongitude(e.target.value)}
+                inputMode="decimal"
+                placeholder="39.208300"
+              />
+            </label>
+          </div>
+          <label className="mt-2 block text-xs font-medium text-[#605e5c]">
+            Geofence radius (metres)
+            <input
+              className={`${inputCls} mt-1`}
+              value={radius}
+              onChange={(e) => setRadius(e.target.value)}
+              inputMode="numeric"
+              placeholder="100"
+            />
+          </label>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void useCurrentLocation()}
+              disabled={locating}
+              className={btnSecondary}
+            >
+              <LocateFixed className="h-3.5 w-3.5" />
+              {locating ? 'Locating…' : 'Use my current location'}
+            </button>
+            {mapHref ? (
+              <a
+                href={mapHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={btnSecondary}
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                Open in Google Maps
+              </a>
+            ) : null}
+            {hasOriginalPin || latitude.trim() || longitude.trim() ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setLatitude('');
+                  setLongitude('');
+                  setInfo(null);
+                }}
+                className="text-[11px] font-medium text-amber-800 underline"
+              >
+                Clear pin
+              </button>
+            ) : null}
+          </div>
+          <p className="mt-2 text-[11px] text-[#a19f9d]">
+            Tip: on Google Maps, right-click the site and choose “Copy
+            coordinates”, then paste them above. The pin is what the guard app
+            compares against at clock-in, alertness and clock-out.
+          </p>
+        </fieldset>
+
+        <div className="flex justify-end gap-2 pt-2">
+          <button type="button" className={btnSecondary} onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" className={btnPrimary} disabled={saving}>
+            {saving ? 'Saving…' : 'Save changes'}
           </button>
         </div>
       </form>

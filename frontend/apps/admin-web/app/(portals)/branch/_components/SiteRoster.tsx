@@ -1,7 +1,7 @@
 'use client';
 
 import type { Site } from '@pssms/api-client';
-import { Building2, MapPin } from 'lucide-react';
+import { Building2, MapPin, Pencil } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 function initials(name: string): string {
@@ -53,15 +53,17 @@ export function SiteRoster({
   branchLabel,
   toolbar,
   empty,
+  onEdit,
 }: {
   rows: Site[];
   loading?: boolean;
   branchLabel: (branchId: string) => string;
   toolbar?: ReactNode;
   empty?: ReactNode;
+  onEdit?: (site: Site) => void;
 }) {
   const grid =
-    'md:grid-cols-[minmax(0,1.6fr)_minmax(0,1.2fr)_auto]';
+    'md:grid-cols-[minmax(0,1.6fr)_minmax(0,1.2fr)_auto_auto]';
   const showEmpty = !loading && rows.length === 0;
 
   return (
@@ -78,6 +80,7 @@ export function SiteRoster({
         <span>Site</span>
         <span>Branch</span>
         <span>Status</span>
+        <span className="sr-only">Actions</span>
       </div>
 
       {loading && rows.length === 0 ? (
@@ -127,7 +130,20 @@ export function SiteRoster({
                             </p>
                             <LindoLine site={r} className="mt-0.5" />
                           </div>
-                          <StatusPill active={r.isActive} />
+                          <div className="flex items-center gap-1.5">
+                            <StatusPill active={r.isActive} />
+                            {onEdit ? (
+                              <button
+                                type="button"
+                                onClick={() => onEdit(r)}
+                                aria-label={`Edit ${r.name}`}
+                                className="inline-flex items-center gap-1 rounded-md border border-[#e1dfdd] bg-white px-2 py-1 text-[11px] font-medium text-[#323130] shadow-sm hover:bg-[#f3f9fd]"
+                              >
+                                <Pencil className="h-3 w-3" />
+                                Edit
+                              </button>
+                            ) : null}
+                          </div>
                         </div>
                         <p className="mt-2 flex items-center gap-1.5 text-[12px] text-[#605e5c]">
                           <Building2 className="h-3 w-3 shrink-0 text-[#a19f9d]" />
@@ -168,6 +184,19 @@ export function SiteRoster({
                     </p>
 
                     <StatusPill active={r.isActive} />
+
+                    <div className="flex justify-end">
+                      {onEdit ? (
+                        <button
+                          type="button"
+                          onClick={() => onEdit(r)}
+                          className="inline-flex items-center gap-1 rounded-md border border-[#e1dfdd] bg-white px-2 py-1 text-[11px] font-medium text-[#323130] shadow-sm hover:bg-[#f3f9fd]"
+                        >
+                          <Pencil className="h-3 w-3" />
+                          Edit
+                        </button>
+                      ) : null}
+                    </div>
                   </div>
                 </div>
               </li>

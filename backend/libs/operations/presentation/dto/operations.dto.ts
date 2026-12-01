@@ -1,5 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
   IsArray,
   IsDateString,
   IsIn,
@@ -7,8 +9,10 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  Matches,
   Max,
   Min,
+  ValidateNested,
 } from 'class-validator';
 import { ShiftStatus } from '@prisma/client';
 
@@ -50,6 +54,101 @@ export class CreateShiftDto {
   @IsInt()
   @IsIn(ALERTNESS_FREQUENCY_CHOICES as unknown as number[])
   alertnessFrequencyMinutes?: number;
+
+  @ApiPropertyOptional({
+    description:
+      'JavaScript getTimezoneOffset() for the shift start; used to compare off-day calendar dates',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(-720)
+  @Max(840)
+  utcOffsetMinutes?: number;
+}
+
+/** One generated shift window in a month roster. */
+export class MonthRosterWindowDto {
+  @ApiProperty({
+    example: '2026-12-01',
+    description: 'Calendar date this shift starts (YYYY-MM-DD)',
+  })
+  @IsString()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  date!: string;
+
+  @ApiProperty() @IsDateString() startAt!: string;
+  @ApiProperty() @IsDateString() endAt!: string;
+
+  @ApiProperty({
+    description:
+      'JavaScript getTimezoneOffset() for this window; used to compare off-day calendar dates',
+  })
+  @IsInt()
+  @Min(-720)
+  @Max(840)
+  utcOffsetMinutes!: number;
+}
+
+/** Generate one shift per window (month roster). */
+export class GenerateMonthRosterDto {
+  @ApiProperty() @IsString() siteId!: string;
+  @ApiProperty({ example: 'Day Shift' }) @IsString() name!: string;
+  @ApiProperty({ example: '2026-12', description: 'Calendar month YYYY-MM' })
+  @IsString()
+  @Matches(/^\d{4}-\d{2}$/)
+  month!: string;
+
+  @ApiProperty({
+    type: [MonthRosterWindowDto],
+    description: 'Windows to create; one shift per window (max 31 days).',
+  })
+  @IsArray()
+  @ArrayMaxSize(31)
+  @ValidateNested({ each: true })
+  @Type(() => MonthRosterWindowDto)
+  windows!: MonthRosterWindowDto[];
+
+  @ApiProperty({ type: [String] })
+  @IsArray()
+  @IsString({ each: true })
+  guardIds!: string[];
+
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  employeeIds?: string[];
+
+  @ApiPropertyOptional() @IsOptional() @IsString() supervisorId?: string;
+
+  @ApiPropertyOptional({
+    description: 'Alertness cadence for every generated shift, in minutes',
+    enum: ALERTNESS_FREQUENCY_CHOICES,
+  })
+  @IsOptional()
+  @IsInt()
+  @IsIn(ALERTNESS_FREQUENCY_CHOICES as unknown as number[])
+  alertnessFrequencyMinutes?: number;
+
+  @ApiPropertyOptional() @IsOptional() @IsString() instructions?: string;
+}
+
+export class MonthRosterDayDto {
+  @ApiProperty({ example: '2026-12-01' }) date!: string;
+  @ApiProperty({ enum: ['CREATED', 'SKIPPED'] })
+  status!: 'CREATED' | 'SKIPPED';
+  @ApiPropertyOptional() shiftId?: string;
+  @ApiPropertyOptional() reason?: string;
+  @ApiPropertyOptional({ type: [String] }) guardIds?: string[];
+  @ApiPropertyOptional({ type: [String] }) employeeIds?: string[];
+}
+
+export class MonthRosterResultDto {
+  @ApiProperty() month!: string;
+  @ApiProperty() created!: number;
+  @ApiProperty() skipped!: number;
+  @ApiProperty({ type: [MonthRosterDayDto] })
+  days!: MonthRosterDayDto[];
 }
 
 export class ShiftAssignmentDto {
@@ -97,6 +196,35 @@ export class SetOffDaysDto {
   days!: number[];
 
   @ApiPropertyOptional() @IsOptional() @IsString() note?: string;
+}
+
+/** Apply the same off days to several guards in one request. */
+export class SetOffDaysBulkDto {
+  @ApiProperty({ type: [String], description: 'Guard profile IDs (max 200)' })
+  @IsArray()
+  @IsString({ each: true })
+  guardIds!: string[];
+
+  @ApiProperty({ example: '2026-12', description: 'Calendar month YYYY-MM' })
+  @IsString()
+  month!: string;
+
+  @ApiProperty({
+    type: [Number],
+    description: 'Days of the month (1–31). At most 4.',
+  })
+  @IsArray()
+  @IsInt({ each: true })
+  days!: number[];
+
+  @ApiPropertyOptional() @IsOptional() @IsString() note?: string;
+}
+
+export class BulkOffDayResultDto {
+  @ApiProperty() guardId!: string;
+  @ApiPropertyOptional() employeeNumber?: string | null;
+  @ApiProperty({ type: [Number] }) days!: number[];
+  @ApiPropertyOptional() error?: string;
 }
 
 export class OffDayResponseDto {

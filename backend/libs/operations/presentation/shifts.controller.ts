@@ -16,6 +16,8 @@ import {
 import { ShiftsService } from '../application/shifts.service';
 import {
   CreateShiftDto,
+  GenerateMonthRosterDto,
+  MonthRosterResultDto,
   ReplaceShiftAssignmentDto,
   ShiftResponseDto,
 } from './dto/operations.dto';
@@ -33,6 +35,18 @@ export class ShiftsController {
   @ApiCreatedResponse({ type: ShiftResponseDto })
   create(@Body() dto: CreateShiftDto, @CurrentUser() user: AuthUser) {
     return this.service.create(dto, user);
+  }
+
+  @Post('month')
+  @ApiOperation({
+    summary: 'Generate a month roster (one shift per supplied day window)',
+  })
+  @ApiCreatedResponse({ type: MonthRosterResultDto })
+  generateMonth(
+    @Body() dto: GenerateMonthRosterDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.service.generateMonth(dto, user);
   }
 
   @Get('shiftable-staff')

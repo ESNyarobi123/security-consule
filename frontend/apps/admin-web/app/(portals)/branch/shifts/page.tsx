@@ -4,11 +4,14 @@ import {
   ALERTNESS_FREQUENCY_CHOICES,
   SHIFT_DURATION_PRESETS_H,
   createShift,
+  generateMonthRoster,
   listGuards,
   listShiftableStaff,
   listShifts,
   listSites,
   type Guard,
+  type MonthRosterResult,
+  type MonthRosterWindow,
   type Shift,
   type ShiftableStaff,
   type Site,
@@ -22,8 +25,14 @@ import {
   btnSecondary,
   inputCls,
 } from '@pssms/ui';
-import { Plus, RefreshCw, Timer } from 'lucide-react';
-import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { CalendarRange, Plus, RefreshCw, Timer } from 'lucide-react';
+import {
+  FormEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
 import { BranchShell } from '../_components/BranchShell';
 import {
   formatApiError,
@@ -38,6 +47,7 @@ export default function BranchShiftsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
+  const [monthOpen, setMonthOpen] = useState(false);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -83,6 +93,14 @@ export default function BranchShiftsPage() {
               className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`}
             />
             Refresh
+          </button>
+          <button
+            type="button"
+            onClick={() => setMonthOpen(true)}
+            className={btnSecondary}
+          >
+            <CalendarRange className="h-3.5 w-3.5" />
+            Generate month
           </button>
           <button
             type="button"
@@ -174,6 +192,17 @@ export default function BranchShiftsPage() {
           }}
         />
       ) : null}
+
+      {monthOpen ? (
+        <GenerateMonthModal
+          guards={guards}
+          sites={sites}
+          onClose={() => setMonthOpen(false)}
+          onGenerated={async () => {
+            await refresh();
+          }}
+        />
+      ) : null}
     </BranchShell>
   );
 }
@@ -244,15 +273,17 @@ function CreateShiftModal({
     setSaving(true);
     setError(null);
     try {
+      const parsedStart = new Date(startAt);
       await createShift({
         siteId,
         name: name.trim(),
-        startAt: new Date(startAt).toISOString(),
+        startAt: parsedStart.toISOString(),
         endAt: new Date(endAt).toISOString(),
         guardIds,
         ...(employeeIds.length ? { employeeIds } : {}),
         alertnessFrequencyMinutes: frequencyMinutes,
         instructions: instructions.trim() || undefined,
+        utcOffsetMinutes: parsedStart.getTimezoneOffset(),
       });
       await onCreated();
     } catch (err) {
@@ -421,6 +452,378 @@ function CreateShiftModal({
           </button>
           <button type="submit" className={btnPrimary} disabled={saving}>
             {saving ? 'Saving…' : 'Create'}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+const WEEKDAYS: { value: number; label: string }[] = [
+  { value: 0, label: 'Sun' },
+  { value: 1, label: 'Mon' },
+  { value: 2, label: 'Tue' },
+  { value: 3, label: 'Wed' },
+  { value: 4, label: 'Thu' },
+  { value: 5, label: 'Fri' },
+  { value: 6, label: 'Sat' },
+];
+
+function currentMonth(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+function GenerateMonthModal({
+  guards,
+  sites,
+  onClose,
+  onGenerated,
+}: {
+  guards: Guard[];
+  sites: Site[];
+  onClose: () => void;
+  onGenerated: () => Promise<void>;
+}) {
+  const [siteId, setSiteId] = useState(sites[0]?.id ?? '');
+  const [name, setName] = useState('Day Shift');
+  const [month, setMonth] = useState(currentMonth());
+  const [startTime, setStartTime] = useState('08:00');
+  const [durationHours, setDurationHours] = useState(12);
+  const [daysOfWeek, setDaysOfWeek] = useState<number[]>([
+    0, 1, 2, 3, 4, 5, 6,
+  ]);
+  const [guardIds, setGuardIds] = useState<string[]>([]);
+  const [employeeIds, setEmployeeIds] = useState<string[]>([]);
+  const [staff, setStaff] = useState<ShiftableStaff[]>([]);
+  const [frequencyMinutes, setFrequencyMinutes] = useState(120);
+  const [instructions, setInstructions] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<MonthRosterResult | null>(null);
+
+  useEffect(() => {
+    void listShiftableStaff()
+      .then(setStaff)
+      .catch(() => setStaff([]));
+  }, []);
+
+  useEffect(() => {
+    if (!siteId && sites[0]?.id) setSiteId(sites[0].id);
+  }, [sites, siteId]);
+
+  const dates = useMemo(() => {
+    const [year, monthNo] = month.split('-').map(Number);
+    if (!year || !monthNo) return [];
+    const daysInMonth = new Date(Date.UTC(year, monthNo, 0)).getUTCDate();
+    const out: { day: number; key: string }[] = [];
+    for (let day = 1; day <= daysInMonth; day += 1) {
+      const weekday = new Date(Date.UTC(year, monthNo - 1, day)).getUTCDay();
+      if (!daysOfWeek.includes(weekday)) continue;
+      out.push({
+        day,
+        key: `${month}-${String(day).padStart(2, '0')}`,
+      });
+    }
+    return out;
+  }, [month, daysOfWeek]);
+
+  function toggleWeekday(value: number) {
+    setDaysOfWeek((prev) =>
+      prev.includes(value)
+        ? prev.filter((d) => d !== value)
+        : [...prev, value].sort((a, b) => a - b),
+    );
+  }
+
+  function toggleGuard(id: string) {
+    setGuardIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+    );
+  }
+
+  function toggleStaff(id: string) {
+    setEmployeeIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+    );
+  }
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (!siteId) {
+      setError('Select a site.');
+      return;
+    }
+    if (dates.length === 0) {
+      setError('Select at least one day of the week.');
+      return;
+    }
+    if (!guardIds.length && !employeeIds.length) {
+      setError('Select at least one guard or staff member.');
+      return;
+    }
+    const [year, monthNo] = month.split('-').map(Number);
+    const [hours, minutes] = startTime.split(':').map(Number);
+    if (!year || !monthNo || !Number.isInteger(hours) || !Number.isInteger(minutes)) {
+      setError('Select a month and a valid start time.');
+      return;
+    }
+    const windows: MonthRosterWindow[] = dates.map(({ day, key }) => {
+      const startLocal = new Date(year, monthNo - 1, day, hours, minutes);
+      const endLocal = new Date(
+        startLocal.getTime() + durationHours * 3_600_000,
+      );
+      return {
+        date: key,
+        startAt: startLocal.toISOString(),
+        endAt: endLocal.toISOString(),
+        utcOffsetMinutes: startLocal.getTimezoneOffset(),
+      };
+    });
+
+    setSaving(true);
+    setError(null);
+    setResult(null);
+    try {
+      const generated = await generateMonthRoster({
+        siteId,
+        name: name.trim() || 'Shift',
+        month,
+        windows,
+        guardIds,
+        ...(employeeIds.length ? { employeeIds } : {}),
+        alertnessFrequencyMinutes: frequencyMinutes,
+        instructions: instructions.trim() || undefined,
+      });
+      setResult(generated);
+      await onGenerated();
+    } catch (err) {
+      setError(formatApiError(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const skipped = result?.days.filter((d) => d.status === 'SKIPPED') ?? [];
+
+  return (
+    <Modal title="Generate month roster" onClose={onClose}>
+      <form onSubmit={onSubmit} className="space-y-3">
+        {error ? (
+          <p className="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+            {error}
+          </p>
+        ) : null}
+        {result ? (
+          <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3">
+            <p className="text-xs font-semibold text-emerald-900">
+              Created {result.created} shift{result.created === 1 ? '' : 's'};
+              skipped {result.skipped} day
+              {result.skipped === 1 ? '' : 's'}.
+            </p>
+            {skipped.length > 0 ? (
+              <ul className="mt-1 max-h-40 space-y-0.5 overflow-y-auto text-[11px] text-emerald-900/80">
+                {skipped.slice(0, 12).map((d) => (
+                  <li key={d.date}>
+                    <span className="font-mono">{d.date}</span> —{' '}
+                    {d.reason ?? 'Skipped'}
+                  </li>
+                ))}
+                {skipped.length > 12 ? (
+                  <li>…and {skipped.length - 12} more</li>
+                ) : null}
+              </ul>
+            ) : null}
+          </div>
+        ) : null}
+
+        <label className="block text-xs font-medium text-[#605e5c]">
+          Site
+          <select
+            className={`${inputCls} mt-1`}
+            value={siteId}
+            onChange={(e) => setSiteId(e.target.value)}
+            required
+          >
+            {sites.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.code} — {s.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="block text-xs font-medium text-[#605e5c]">
+          Shift name
+          <input
+            className={`${inputCls} mt-1`}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="Day Shift"
+            required
+          />
+          <span className="mt-1 block text-[11px] font-normal text-[#a19f9d]">
+            Each day is saved as “{name.trim() || 'Shift'} — YYYY-MM-DD”.
+          </span>
+        </label>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="block text-xs font-medium text-[#605e5c]">
+            Month
+            <input
+              type="month"
+              className={`${inputCls} mt-1`}
+              value={month}
+              onChange={(e) => setMonth(e.target.value)}
+              required
+            />
+          </label>
+          <label className="block text-xs font-medium text-[#605e5c]">
+            Start time
+            <input
+              type="time"
+              className={`${inputCls} mt-1`}
+              value={startTime}
+              onChange={(e) => setStartTime(e.target.value)}
+              required
+            />
+          </label>
+        </div>
+        <div>
+          <p className="text-xs font-medium text-[#605e5c]">
+            Shift length (12h or 24h are the usual month-roster blocks)
+          </p>
+          <div className="mt-1 flex flex-wrap gap-1">
+            {SHIFT_DURATION_PRESETS_H.filter((h) => h <= 24).map((h) => {
+              const active = durationHours === h;
+              return (
+                <button
+                  key={h}
+                  type="button"
+                  onClick={() => setDurationHours(h)}
+                  className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
+                    active
+                      ? 'bg-[#0078d4] text-white'
+                      : 'bg-white text-[#605e5c] ring-1 ring-[#e1dfdd] hover:bg-[#f3f9fd]'
+                  }`}
+                >
+                  {h}h
+                </button>
+              );
+            })}
+          </div>
+          <p className="mt-1 text-[11px] text-[#8a8886]">
+            Month rosters support 8h, 12h and 24h. For 36/48h blocks create a
+            single shift instead.
+          </p>
+        </div>
+        <div>
+          <p className="text-xs font-medium text-[#605e5c]">Days of the week</p>
+          <div className="mt-1 flex flex-wrap gap-1">
+            {WEEKDAYS.map((d) => {
+              const active = daysOfWeek.includes(d.value);
+              return (
+                <button
+                  key={d.value}
+                  type="button"
+                  onClick={() => toggleWeekday(d.value)}
+                  className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
+                    active
+                      ? 'bg-[#0f172a] text-white'
+                      : 'bg-white text-[#605e5c] ring-1 ring-[#e1dfdd] hover:bg-[#f3f9fd]'
+                  }`}
+                >
+                  {d.label}
+                </button>
+              );
+            })}
+          </div>
+          <p className="mt-1 text-[11px] text-[#8a8886]">
+            {dates.length} day{dates.length === 1 ? '' : 's'} selected in{' '}
+            {month}. Guards on an off day (or already rostered) are left out of
+            that day; the report shows every skipped day.
+          </p>
+        </div>
+        <label className="block text-xs font-medium text-[#605e5c]">
+          Alertness cadence
+          <select
+            className={`${inputCls} mt-1`}
+            value={frequencyMinutes}
+            onChange={(e) => setFrequencyMinutes(Number(e.target.value))}
+          >
+            {ALERTNESS_FREQUENCY_CHOICES.map((m) => (
+              <option key={m} value={m}>
+                Every {m < 60 ? `${m} minutes` : `${m / 60} hour${m === 60 ? '' : 's'}`}
+              </option>
+            ))}
+          </select>
+        </label>
+        <fieldset>
+          <legend className="text-xs font-medium text-[#605e5c]">Guards</legend>
+          <div className="mt-1 max-h-36 space-y-1 overflow-y-auto rounded border border-[#e1dfdd] p-2">
+            {guards.map((g) => (
+              <label
+                key={g.id}
+                className="flex cursor-pointer items-center gap-2 text-xs text-[#323130]"
+              >
+                <input
+                  type="checkbox"
+                  checked={guardIds.includes(g.id)}
+                  onChange={() => toggleGuard(g.id)}
+                />
+                <span className="font-mono">{g.employeeNumber}</span>
+                <span className="text-[#a19f9d]">({g.status})</span>
+              </label>
+            ))}
+            {guards.length === 0 ? (
+              <p className="text-xs text-[#a19f9d]">No guards available</p>
+            ) : null}
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend className="text-xs font-medium text-[#605e5c]">
+            Staff (non-guards)
+          </legend>
+          <div className="mt-1 max-h-36 space-y-1 overflow-y-auto rounded border border-[#e1dfdd] p-2">
+            {staff.map((m) => (
+              <label
+                key={m.id}
+                className="flex cursor-pointer items-center gap-2 text-xs text-[#323130]"
+              >
+                <input
+                  type="checkbox"
+                  checked={employeeIds.includes(m.id)}
+                  onChange={() => toggleStaff(m.id)}
+                />
+                <span className="font-mono">{m.employeeNumber}</span>
+                <span>{m.fullName}</span>
+              </label>
+            ))}
+            {staff.length === 0 ? (
+              <p className="text-xs text-[#a19f9d]">
+                No shiftable staff (excluded roles are hidden)
+              </p>
+            ) : null}
+          </div>
+        </fieldset>
+        <label className="block text-xs font-medium text-[#605e5c]">
+          Instructions (optional)
+          <textarea
+            className={`${inputCls} mt-1 min-h-[64px]`}
+            value={instructions}
+            onChange={(e) => setInstructions(e.target.value)}
+          />
+        </label>
+        <div className="flex justify-end gap-2 pt-2">
+          <button type="button" className={btnSecondary} onClick={onClose}>
+            Close
+          </button>
+          <button
+            type="submit"
+            className={btnPrimary}
+            disabled={saving || dates.length === 0}
+          >
+            {saving
+              ? 'Generating…'
+              : `Generate ${dates.length} shift${dates.length === 1 ? '' : 's'}`}
           </button>
         </div>
       </form>

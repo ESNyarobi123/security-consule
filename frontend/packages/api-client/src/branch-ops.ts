@@ -96,6 +96,7 @@ export type Site = {
   customerId?: string | null;
   code: string;
   name: string;
+  address?: string | null;
   /** LINDO — the site pin and the radius of its protected area. */
   latitude?: number | null;
   longitude?: number | null;
@@ -372,6 +373,24 @@ export const setOffDays = (
     token,
   });
 
+export type BulkOffDayResult = {
+  guardId: string;
+  employeeNumber?: string | null;
+  days: number[];
+  error?: string;
+};
+
+/** Apply the same off days to several guards in one call. */
+export const setOffDaysBulk = (
+  body: { guardIds: string[]; month: string; days: number[]; note?: string },
+  token?: string,
+) =>
+  coreFetch<BulkOffDayResult[]>('/api/v1/operations/off-days/bulk', {
+    method: 'POST',
+    body: JSON.stringify(body),
+    token,
+  });
+
 export const deleteOffDay = (id: string, token?: string) =>
   coreFetch<{ deleted: boolean }>(`/api/v1/operations/off-days/${id}`, {
     method: 'DELETE',
@@ -465,10 +484,57 @@ export const createShift = (
     employeeIds?: string[];
     supervisorId?: string;
     alertnessFrequencyMinutes?: number;
+    /** Used to compare off-day calendar dates in the caller's timezone. */
+    utcOffsetMinutes?: number;
   },
   token?: string,
 ) =>
   coreFetch<Shift>('/api/v1/operations/shifts', {
+    method: 'POST',
+    body: JSON.stringify(body),
+    token,
+  });
+
+/** One shift window in a month roster. */
+export type MonthRosterWindow = {
+  date: string;
+  startAt: string;
+  endAt: string;
+  utcOffsetMinutes: number;
+};
+
+export type MonthRosterDay = {
+  date: string;
+  status: 'CREATED' | 'SKIPPED';
+  shiftId?: string;
+  reason?: string;
+  guardIds?: string[];
+  employeeIds?: string[];
+};
+
+export type MonthRosterResult = {
+  month: string;
+  created: number;
+  skipped: number;
+  days: MonthRosterDay[];
+};
+
+/** Generate one shift per day window for a whole month. */
+export const generateMonthRoster = (
+  body: {
+    siteId: string;
+    name: string;
+    month: string;
+    windows: MonthRosterWindow[];
+    guardIds: string[];
+    employeeIds?: string[];
+    supervisorId?: string;
+    alertnessFrequencyMinutes?: number;
+    instructions?: string;
+  },
+  token?: string,
+) =>
+  coreFetch<MonthRosterResult>('/api/v1/operations/shifts/month', {
     method: 'POST',
     body: JSON.stringify(body),
     token,

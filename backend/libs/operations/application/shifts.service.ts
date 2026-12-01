@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ForbiddenException,
+  HttpException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -19,6 +20,9 @@ import {
 import { AuditService } from '@pssms/audit';
 import {
   CreateShiftDto,
+  GenerateMonthRosterDto,
+  MonthRosterDayDto,
+  MonthRosterResultDto,
   ReplaceShiftAssignmentDto,
   ShiftResponseDto,
 } from '../presentation/dto/operations.dto';
@@ -39,6 +43,58 @@ const DUTY_BLOCKING_EMPLOYEE_STATUSES: EmployeeStatus[] = [
   EmployeeStatus.SUSPENDED,
   EmployeeStatus.TERMINATED,
 ];
+
+/** Off days are stored at midnight UTC; compare them as local calendar days. */
+function localDateKeys(
+  startMs: number,
+  endMs: number,
+  utcOffsetMinutes: number,
+): string[] {
+  const toKey = (ms: number) =>
+    new Date(ms - utcOffsetMinutes * 60_000).toISOString().slice(0, 10);
+  const first = toKey(startMs);
+  const last = toKey(Math.max(startMs, endMs - 1));
+  const keys: string[] = [];
+  const cursor = new Date(`${first}T00:00:00.000Z`);
+  const end = new Date(`${last}T00:00:00.000Z`);
+  while (cursor.getTime() <= end.getTime()) {
+    keys.push(cursor.toISOString().slice(0, 10));
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+  }
+  return keys;
+}
+
+type Interval = { start: number; end: number };
+
+function overlapsAny(
+  intervals: Interval[] | undefined,
+  start: number,
+  end: number,
+): boolean {
+  return (intervals ?? []).some((i) => i.start < end && i.end > start);
+}
+
+function addInterval(
+  map: Map<string, Interval[]>,
+  id: string,
+  start: number,
+  end: number,
+): void {
+  const list = map.get(id) ?? [];
+  list.push({ start, end });
+  map.set(id, list);
+}
+
+function httpErrorMessage(err: HttpException): string {
+  const response = err.getResponse();
+  if (typeof response === 'string') return response;
+  if (response && typeof response === 'object') {
+    const message = (response as { message?: unknown }).message;
+    if (Array.isArray(message)) return message.join('; ');
+    if (typeof message === 'string') return message;
+  }
+  return err.message;
+}
 
 @Injectable()
 export class ShiftsService {
@@ -118,17 +174,38 @@ export class ShiftsService {
       }
 
       // Marekebisho #5 — a guard is never rostered on their own off day.
+      // Compare calendar days: an off day is stored at 00:00 UTC, which is
+      // before a daytime shift in UTC+ zones, so a UTC window check misses it.
+      const offDayKeys = localDateKeys(
+        startAt.getTime(),
+        endAt.getTime(),
+        dto.utcOffsetMinutes ?? 0,
+      );
       const offDays = await this.prisma.guardOffDay.findMany({
         where: {
           guardId: { in: uniqueGuardIds },
-          date: { gte: startAt, lte: endAt },
+          date: {
+            gte: new Date(`${offDayKeys[0]}T00:00:00.000Z`),
+            lte: new Date(
+              `${offDayKeys[offDayKeys.length - 1]}T00:00:00.000Z`,
+            ),
+          },
         },
-        select: { date: true, guard: { select: { employeeNumber: true } } },
+        select: { guardId: true, date: true },
       });
-      if (offDays.length > 0) {
-        const who = [
-          ...new Set(offDays.map((o) => o.guard.employeeNumber)),
-        ].join(', ');
+      const offKeysByGuard = new Map<string, Set<string>>();
+      for (const row of offDays) {
+        const key = row.date.toISOString().slice(0, 10);
+        if (!offDayKeys.includes(key)) continue;
+        const keys = offKeysByGuard.get(row.guardId) ?? new Set<string>();
+        keys.add(key);
+        offKeysByGuard.set(row.guardId, keys);
+      }
+      if (offKeysByGuard.size > 0) {
+        const who = orgGuards
+          .filter((g) => offKeysByGuard.has(g.id))
+          .map((g) => g.employeeNumber)
+          .join(', ');
         throw new BadRequestException({
           error: 'GUARD_OFF_DAY',
           message: `Off day falls inside this shift for: ${who}`,
@@ -298,6 +375,360 @@ export class ShiftsService {
     });
 
     return this.toDto(shift);
+  }
+
+  /**
+   * Month roster — one shift per supplied window. Guards on an off day (or
+   * already rostered in that window) are left out of that day; a day with no
+   * eligible assignee is reported as SKIPPED instead of failing the request.
+   */
+  async generateMonth(
+    dto: GenerateMonthRosterDto,
+    user: AuthUser,
+  ): Promise<MonthRosterResultDto> {
+    const monthMatch = /^(\d{4})-(\d{2})$/.exec(dto.month ?? '');
+    if (!monthMatch) {
+      throw new BadRequestException({
+        error: 'INVALID_MONTH',
+        message: 'month must be YYYY-MM',
+      });
+    }
+    const monthNo = Number(monthMatch[2]);
+    if (monthNo < 1 || monthNo > 12) {
+      throw new BadRequestException({
+        error: 'INVALID_MONTH',
+        message: 'month must be YYYY-MM',
+      });
+    }
+
+    const windows = (dto.windows ?? []).map((w) => {
+      if (!w.date.startsWith(`${dto.month}-`)) {
+        throw new BadRequestException({
+          error: 'WINDOW_OUTSIDE_MONTH',
+          message: `${w.date} is not in ${dto.month}`,
+        });
+      }
+      const startAt = new Date(w.startAt);
+      const endAt = new Date(w.endAt);
+      if (Number.isNaN(startAt.getTime()) || Number.isNaN(endAt.getTime())) {
+        throw new BadRequestException({
+          error: 'INVALID_SHIFT_WINDOW',
+          message: `${w.date}: shift start and end must be valid dates`,
+        });
+      }
+      const hours = (endAt.getTime() - startAt.getTime()) / 3_600_000;
+      if (hours < MIN_SHIFT_HOURS || hours > 24) {
+        throw new BadRequestException({
+          error: 'MONTH_SHIFT_LENGTH',
+          message: `${w.date}: month roster shifts must be ${MIN_SHIFT_HOURS}–24 hours`,
+        });
+      }
+      return { ...w, startAt, endAt };
+    });
+    if (windows.length === 0) {
+      throw new BadRequestException({
+        error: 'NO_WINDOWS',
+        message: 'Select at least one day to generate',
+      });
+    }
+    windows.sort((a, b) => a.startAt.getTime() - b.startAt.getTime());
+
+    const site = await this.prisma.site.findFirst({
+      where: { id: dto.siteId, organizationId: user.organizationId },
+      select: { id: true },
+    });
+    if (!site) throw new NotFoundException('Site not found');
+    assertSiteAccess(user, dto.siteId);
+
+    const uniqueGuardIds = [...new Set(dto.guardIds ?? [])];
+    const uniqueEmployeeIds = [...new Set(dto.employeeIds ?? [])];
+    if (uniqueGuardIds.length === 0 && uniqueEmployeeIds.length === 0) {
+      throw new BadRequestException({
+        error: 'SHIFT_NEEDS_ASSIGNEES',
+        message: 'Assign at least one guard or staff member',
+      });
+    }
+    await this.assertMonthAssignees(
+      uniqueGuardIds,
+      uniqueEmployeeIds,
+      dto.supervisorId,
+      user,
+    );
+
+    const minStart = Math.min(...windows.map((w) => w.startAt.getTime()));
+    const maxEnd = Math.max(...windows.map((w) => w.endAt.getTime()));
+
+    const offRows = await this.prisma.guardOffDay.findMany({
+      where: {
+        guardId: { in: uniqueGuardIds },
+        date: {
+          gte: new Date(minStart - 48 * 3_600_000),
+          lte: new Date(maxEnd + 48 * 3_600_000),
+        },
+      },
+      select: { guardId: true, date: true },
+    });
+    const offByGuard = new Map<string, Set<string>>();
+    for (const row of offRows) {
+      const key = row.date.toISOString().slice(0, 10);
+      const keys = offByGuard.get(row.guardId) ?? new Set<string>();
+      keys.add(key);
+      offByGuard.set(row.guardId, keys);
+    }
+
+    const guardIntervals = new Map<string, Interval[]>();
+    const employeeIntervals = new Map<string, Interval[]>();
+    if (uniqueGuardIds.length > 0) {
+      const rows = await this.prisma.shiftAssignment.findMany({
+        where: {
+          guardId: { in: uniqueGuardIds },
+          status: { not: AssignmentStatus.REPLACED },
+          shift: {
+            organizationId: user.organizationId,
+            status: { not: 'CANCELLED' },
+            startAt: { lt: new Date(maxEnd) },
+            endAt: { gt: new Date(minStart) },
+          },
+        },
+        select: {
+          guardId: true,
+          shift: { select: { startAt: true, endAt: true } },
+        },
+      });
+      for (const row of rows) {
+        if (!row.guardId) continue;
+        addInterval(
+          guardIntervals,
+          row.guardId,
+          row.shift.startAt.getTime(),
+          row.shift.endAt.getTime(),
+        );
+      }
+    }
+    if (uniqueEmployeeIds.length > 0) {
+      const rows = await this.prisma.shiftAssignment.findMany({
+        where: {
+          employeeId: { in: uniqueEmployeeIds },
+          status: { not: AssignmentStatus.REPLACED },
+          shift: {
+            organizationId: user.organizationId,
+            status: { not: 'CANCELLED' },
+            startAt: { lt: new Date(maxEnd) },
+            endAt: { gt: new Date(minStart) },
+          },
+        },
+        select: {
+          employeeId: true,
+          shift: { select: { startAt: true, endAt: true } },
+        },
+      });
+      for (const row of rows) {
+        if (!row.employeeId) continue;
+        addInterval(
+          employeeIntervals,
+          row.employeeId,
+          row.shift.startAt.getTime(),
+          row.shift.endAt.getTime(),
+        );
+      }
+    }
+
+    const days: MonthRosterDayDto[] = [];
+    for (const window of windows) {
+      const startMs = window.startAt.getTime();
+      const endMs = window.endAt.getTime();
+      const shiftName = `${dto.name} — ${window.date}`;
+
+      const already = await this.prisma.shift.findFirst({
+        where: {
+          organizationId: user.organizationId,
+          siteId: dto.siteId,
+          name: shiftName,
+          startAt: window.startAt,
+        },
+        select: { id: true },
+      });
+      if (already) {
+        days.push({
+          date: window.date,
+          status: 'SKIPPED',
+          reason: 'Shift already exists for this day',
+        });
+        continue;
+      }
+
+      const keys = localDateKeys(
+        startMs,
+        endMs,
+        window.utcOffsetMinutes,
+      );
+      const eligibleGuards = uniqueGuardIds.filter((id) => {
+        const off = offByGuard.get(id);
+        if (off && keys.some((k) => off.has(k))) return false;
+        return !overlapsAny(guardIntervals.get(id), startMs, endMs);
+      });
+      const eligibleEmployees = uniqueEmployeeIds.filter(
+        (id) => !overlapsAny(employeeIntervals.get(id), startMs, endMs),
+      );
+
+      if (eligibleGuards.length === 0 && eligibleEmployees.length === 0) {
+        days.push({
+          date: window.date,
+          status: 'SKIPPED',
+          reason:
+            'No eligible guard or staff for this day (off day or existing shift)',
+        });
+        continue;
+      }
+
+      try {
+        const shift = await this.create(
+          {
+            siteId: dto.siteId,
+            name: shiftName,
+            startAt: window.startAt.toISOString(),
+            endAt: window.endAt.toISOString(),
+            guardIds: eligibleGuards,
+            ...(eligibleEmployees.length > 0
+              ? { employeeIds: eligibleEmployees }
+              : {}),
+            ...(dto.supervisorId ? { supervisorId: dto.supervisorId } : {}),
+            ...(dto.alertnessFrequencyMinutes !== undefined
+              ? { alertnessFrequencyMinutes: dto.alertnessFrequencyMinutes }
+              : {}),
+            ...(dto.instructions ? { instructions: dto.instructions } : {}),
+            utcOffsetMinutes: window.utcOffsetMinutes,
+          },
+          user,
+        );
+        for (const id of eligibleGuards) {
+          addInterval(guardIntervals, id, startMs, endMs);
+        }
+        for (const id of eligibleEmployees) {
+          addInterval(employeeIntervals, id, startMs, endMs);
+        }
+        days.push({
+          date: window.date,
+          status: 'CREATED',
+          shiftId: shift.id,
+          guardIds: eligibleGuards,
+          ...(eligibleEmployees.length > 0
+            ? { employeeIds: eligibleEmployees }
+            : {}),
+        });
+      } catch (err) {
+        if (!(err instanceof HttpException)) throw err;
+        days.push({
+          date: window.date,
+          status: 'SKIPPED',
+          reason: httpErrorMessage(err),
+        });
+      }
+    }
+
+    days.sort((a, b) => a.date.localeCompare(b.date));
+    return {
+      month: dto.month,
+      created: days.filter((d) => d.status === 'CREATED').length,
+      skipped: days.filter((d) => d.status === 'SKIPPED').length,
+      days,
+    };
+  }
+
+  /** Read-only pre-pass so a bad selection fails once, not once per day. */
+  private async assertMonthAssignees(
+    guardIds: string[],
+    employeeIds: string[],
+    supervisorId: string | undefined,
+    user: AuthUser,
+  ): Promise<void> {
+    if (guardIds.length > 0) {
+      const guards = await this.prisma.guardProfile.findMany({
+        where: { id: { in: guardIds }, organizationId: user.organizationId },
+        select: { id: true, status: true, employeeNumber: true },
+      });
+      if (guards.length !== guardIds.length) {
+        throw new BadRequestException(
+          'One or more guards are not in your organization',
+        );
+      }
+      const blocked = guards.filter((g) =>
+        DUTY_BLOCKING_GUARD_STATUSES.includes(g.status),
+      );
+      if (blocked.length > 0) {
+        throw new BadRequestException({
+          error: 'GUARD_STATUS_BLOCKS_DUTY',
+          message: `Cannot roster: ${blocked
+            .map((g) => `${g.employeeNumber} (${g.status})`)
+            .join(', ')}`,
+        });
+      }
+    }
+
+    if (employeeIds.length > 0) {
+      const employees = await this.prisma.employee.findMany({
+        where: { id: { in: employeeIds }, organizationId: user.organizationId },
+        select: {
+          id: true,
+          fullName: true,
+          status: true,
+          userId: true,
+        },
+      });
+      if (employees.length !== employeeIds.length) {
+        throw new BadRequestException(
+          'One or more staff members are not in your organization',
+        );
+      }
+      const blocked = employees.filter((e) =>
+        DUTY_BLOCKING_EMPLOYEE_STATUSES.includes(e.status),
+      );
+      if (blocked.length > 0) {
+        throw new BadRequestException({
+          error: 'EMPLOYEE_STATUS_BLOCKS_SHIFT',
+          message: `Cannot roster: ${blocked
+            .map((e) => `${e.fullName} (${e.status})`)
+            .join(', ')}`,
+        });
+      }
+      const userIds = employees
+        .map((e) => e.userId)
+        .filter((id): id is string => !!id);
+      if (userIds.length > 0) {
+        const roleRows = await this.prisma.userRole.findMany({
+          where: { userId: { in: userIds } },
+          select: { userId: true, role: { select: { code: true } } },
+        });
+        const excluded = employees.filter((e) =>
+          e.userId
+            ? roleRows.some(
+                (r) =>
+                  r.userId === e.userId && isRoleExcludedFromShifts(r.role.code),
+              )
+            : false,
+        );
+        if (excluded.length > 0) {
+          throw new BadRequestException({
+            error: 'ROLE_NOT_SHIFTABLE',
+            message: `These roles are not rostered onto shifts: ${excluded
+              .map((e) => e.fullName)
+              .join(', ')}`,
+          });
+        }
+      }
+    }
+
+    if (supervisorId) {
+      const supervisor = await this.prisma.guardProfile.findFirst({
+        where: { id: supervisorId, organizationId: user.organizationId },
+        select: { id: true },
+      });
+      if (!supervisor) {
+        throw new BadRequestException(
+          'Supervisor is not in your organization',
+        );
+      }
+    }
   }
 
   /**

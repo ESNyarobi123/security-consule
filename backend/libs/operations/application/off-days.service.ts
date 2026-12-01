@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  HttpException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -7,11 +8,27 @@ import { PrismaService, AuthUser } from '@pssms/shared';
 import { AuditService } from '@pssms/audit';
 import { MAX_OFF_DAYS_PER_MONTH } from './shift-policy';
 import {
+  BulkOffDayResultDto,
   OffDayResponseDto,
+  SetOffDaysBulkDto,
   SetOffDaysDto,
 } from '../presentation/dto/operations.dto';
 
 const MONTH_KEY = /^(\d{4})-(\d{2})$/;
+
+function errorMessage(err: unknown): string {
+  if (err instanceof HttpException) {
+    const response = err.getResponse();
+    if (typeof response === 'string') return response;
+    if (response && typeof response === 'object') {
+      const message = (response as { message?: unknown }).message;
+      if (Array.isArray(message)) return message.join('; ');
+      if (typeof message === 'string') return message;
+    }
+    return err.message;
+  }
+  return err instanceof Error ? err.message : 'Unknown error';
+}
 
 /** Midnight UTC for a day in the given month. */
 function utcDay(year: number, month: number, day: number): Date {
@@ -140,6 +157,76 @@ export class OffDaysService {
     }
 
     return this.list(user, dto.month, guard.id);
+  }
+
+  /**
+   * Apply the same off days to several guards. Each guard keeps its own
+   * transaction and audit row; one bad guard does not abort the rest.
+   */
+  async setMonthBulk(
+    dto: SetOffDaysBulkDto,
+    user: AuthUser,
+  ): Promise<BulkOffDayResultDto[]> {
+    const guardIds = [...new Set(dto.guardIds ?? [])];
+    if (guardIds.length === 0) {
+      throw new BadRequestException({
+        error: 'NO_GUARDS_SELECTED',
+        message: 'Select at least one guard',
+      });
+    }
+    if (guardIds.length > 200) {
+      throw new BadRequestException({
+        error: 'TOO_MANY_GUARDS',
+        message: 'Apply off days to at most 200 guards at a time',
+      });
+    }
+
+    const { year, monthNo } = this.parseMonth(dto.month);
+    const days = [...new Set(dto.days ?? [])].sort((a, b) => a - b);
+    if (days.length > MAX_OFF_DAYS_PER_MONTH) {
+      throw new BadRequestException({
+        error: 'TOO_MANY_OFF_DAYS',
+        message: `At most ${MAX_OFF_DAYS_PER_MONTH} off days per guard per month`,
+      });
+    }
+    const daysInMonth = new Date(Date.UTC(year, monthNo, 0)).getUTCDate();
+    const invalid = days.filter(
+      (d) => !Number.isInteger(d) || d < 1 || d > daysInMonth,
+    );
+    if (invalid.length > 0) {
+      throw new BadRequestException({
+        error: 'INVALID_OFF_DAY',
+        message: `Days must be 1..${daysInMonth} for ${dto.month}`,
+      });
+    }
+
+    const guards = await this.prisma.guardProfile.findMany({
+      where: { id: { in: guardIds }, organizationId: user.organizationId },
+      select: { id: true, employeeNumber: true },
+    });
+    const employeeNumberById = new Map(
+      guards.map((g) => [g.id, g.employeeNumber] as const),
+    );
+
+    const results: BulkOffDayResultDto[] = [];
+    for (const guardId of guardIds) {
+      const employeeNumber = employeeNumberById.get(guardId) ?? null;
+      try {
+        await this.setMonth(
+          { guardId, month: dto.month, days, note: dto.note },
+          user,
+        );
+        results.push({ guardId, employeeNumber, days });
+      } catch (err) {
+        results.push({
+          guardId,
+          employeeNumber,
+          days,
+          error: errorMessage(err),
+        });
+      }
+    }
+    return results;
   }
 
   async remove(id: string, user: AuthUser): Promise<{ deleted: true }> {

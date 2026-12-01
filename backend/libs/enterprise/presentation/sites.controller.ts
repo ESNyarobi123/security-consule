@@ -1,4 +1,13 @@
-import { Body, Controller, Get, Post, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
 import {
   ApiBearerAuth,
   ApiCreatedResponse,
@@ -13,7 +22,11 @@ import {
   RequireAnyPermissions,
 } from '@pssms/shared';
 import { SitesService } from '../application/sites.service';
-import { CreateSiteDto, SiteResponseDto } from './dto/enterprise.dto';
+import {
+  CreateSiteDto,
+  SiteResponseDto,
+  UpdateSiteDto,
+} from './dto/enterprise.dto';
 
 @ApiTags('Enterprise')
 @ApiBearerAuth()
@@ -35,5 +48,18 @@ export class SitesController {
   @ApiOkResponse({ type: [SiteResponseDto] })
   list(@CurrentUser() user: AuthUser) {
     return this.service.list(user.organizationId, user);
+  }
+
+  @Patch(':id')
+  @ApiOperation({
+    summary: 'Update site (name, address, status, LINDO pin and radius)',
+  })
+  @ApiOkResponse({ type: SiteResponseDto })
+  update(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateSiteDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.service.update(id, dto, user);
   }
 }
