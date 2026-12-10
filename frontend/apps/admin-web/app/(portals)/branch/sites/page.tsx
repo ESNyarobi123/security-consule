@@ -3,9 +3,11 @@
 import {
   createSite,
   listBranches,
+  listCustomers,
   listSites,
   updateSite,
   type Branch,
+  type Customer,
   type Site,
 } from '@pssms/api-client';
 import {
@@ -27,16 +29,19 @@ import {
 } from 'lucide-react';
 import {
   FormEvent,
+  Suspense,
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { BranchShell } from '../_components/BranchShell';
 import { SiteRoster, SitesEmpty } from '../_components/SiteRoster';
 import { formatApiError, shortId } from '../_components/shared';
 import { getSessionUser } from '@pssms/auth';
-import { hasBranchScope } from '@pssms/permissions';
+import { can, hasBranchScope } from '@pssms/permissions';
 
 type StatusFilter = 'all' | 'active' | 'inactive';
 
@@ -47,8 +52,25 @@ const STATUS_FILTERS: { id: StatusFilter; label: string }[] = [
 ];
 
 export default function BranchSitesPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="p-6 text-sm text-[#605e5c]">Loading sites…</div>
+      }
+    >
+      <BranchSitesContent />
+    </Suspense>
+  );
+}
+
+function BranchSitesContent() {
+  const searchParams = useSearchParams();
+  const presetCustomerId = searchParams.get('customerId') ?? '';
+  const autoOpenedCreate = useRef(false);
+
   const [rows, setRows] = useState<Site[]>([]);
   const [branches, setBranches] = useState<Branch[]>([]);
+  const [customers, setCustomers] = useState<Customer[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
@@ -85,6 +107,36 @@ export default function BranchSitesPage() {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  /** Linking a site to a customer needs CRM read access; hide the picker otherwise. */
+  const canPickCustomer = useMemo(
+    () => can(sessionUser, 'customers.manage'),
+    [sessionUser],
+  );
+
+  useEffect(() => {
+    if (!canPickCustomer) return;
+    let cancelled = false;
+    void listCustomers()
+      .then((list) => {
+        if (!cancelled) setCustomers(list);
+      })
+      .catch(() => {
+        if (!cancelled) setCustomers([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [canPickCustomer]);
+
+  /** "Add first site" from the customer wizard lands here with ?customerId=…&create=1. */
+  useEffect(() => {
+    if (autoOpenedCreate.current) return;
+    if (presetCustomerId && searchParams.get('create') === '1') {
+      autoOpenedCreate.current = true;
+      setCreateOpen(true);
+    }
+  }, [presetCustomerId, searchParams]);
 
   const branchMap = useMemo(() => {
     const map = new Map<string, Branch>();
@@ -344,6 +396,8 @@ export default function BranchSitesPage() {
       {createOpen ? (
         <CreateSiteModal
           branches={activeBranches}
+          customers={canPickCustomer ? customers : []}
+          defaultCustomerId={presetCustomerId || undefined}
           onClose={() => setCreateOpen(false)}
           onCreated={async () => {
             setCreateOpen(false);
@@ -368,14 +422,19 @@ export default function BranchSitesPage() {
 
 function CreateSiteModal({
   branches,
+  customers,
+  defaultCustomerId,
   onClose,
   onCreated,
 }: {
   branches: Branch[];
+  customers: Customer[];
+  defaultCustomerId?: string;
   onClose: () => void;
   onCreated: () => Promise<void>;
 }) {
   const [branchId, setBranchId] = useState(branches[0]?.id ?? '');
+  const [customerId, setCustomerId] = useState(defaultCustomerId ?? '');
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
   const [address, setAddress] = useState('');
@@ -425,6 +484,7 @@ function CreateSiteModal({
         code: code.trim(),
         name: name.trim(),
         address: address.trim() || undefined,
+        ...(customerId ? { customerId } : {}),
         ...(lat !== undefined && lon !== undefined
           ? { latitude: lat, longitude: lon }
           : {}),
@@ -474,6 +534,31 @@ function CreateSiteModal({
             Active branches only. Manage under Super Admin → Organization.
           </span>
         </label>
+        {customers.length > 0 ? (
+          <label className="block text-xs font-medium text-[#605e5c]">
+            Customer (optional)
+            <select
+              className={`${inputCls} mt-1`}
+              value={customerId}
+              onChange={(e) => setCustomerId(e.target.value)}
+            >
+              <option value="">No customer — internal facility</option>
+              {customers.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.code} — {c.name}
+                </option>
+              ))}
+            </select>
+            <span className="mt-1 block text-[11px] font-normal text-[#a19f9d]">
+              Linked sites appear on the customer drawer, portal and customer
+              reports. You can also attach it later from the customer drawer.
+            </span>
+          </label>
+        ) : defaultCustomerId ? (
+          <p className="rounded border border-[#c7e0f4] bg-[#eff6fc] px-3 py-2 text-xs text-[#004578]">
+            This site will be linked to the customer you came from.
+          </p>
+        ) : null}
         <label className="block text-xs font-medium text-[#605e5c]">
           Code
           <input

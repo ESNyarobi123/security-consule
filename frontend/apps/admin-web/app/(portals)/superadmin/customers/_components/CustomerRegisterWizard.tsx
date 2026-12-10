@@ -374,7 +374,7 @@ export function CustomerRegisterWizard({
           </div>
           <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
             <Link
-              href="/branch/sites"
+              href={`/branch/sites?customerId=${created.id}&create=1`}
               className={btnPrimary}
               onClick={onClose}
             >

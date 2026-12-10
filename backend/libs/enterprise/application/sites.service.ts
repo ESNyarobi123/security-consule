@@ -135,6 +135,54 @@ export class SitesService {
   }
 
   /**
+   * Link a site that has no customer yet. Sites created from Branch → Sites
+   * otherwise stay unassigned and are invisible on the customer drawer.
+   */
+  async linkToCustomer(
+    siteId: string,
+    customerId: string,
+    user: AuthUser,
+  ): Promise<SiteResponseDto> {
+    const site = await this.prisma.site.findFirst({
+      where: { id: siteId, organizationId: user.organizationId },
+    });
+    if (!site) throw new NotFoundException('Site not found');
+
+    assertSiteAccess(user, site.id);
+    assertBranchAccess(user, site.branchId);
+
+    const customer = await this.prisma.customer.findFirst({
+      where: { id: customerId, organizationId: user.organizationId },
+    });
+    if (!customer) throw new NotFoundException('Customer not found');
+
+    if (site.customerId === customerId) return this.toDto(site);
+    if (site.customerId) {
+      throw new ConflictException({
+        error: 'SITE_ALREADY_LINKED',
+        message: 'This site is already linked to another customer',
+      });
+    }
+
+    const linked = await this.prisma.site.update({
+      where: { id: site.id },
+      data: { customerId },
+    });
+
+    await this.audit.record({
+      organizationId: user.organizationId,
+      actorId: user.id,
+      action: 'site.linked',
+      resourceType: 'Site',
+      resourceId: linked.id,
+      before: site,
+      after: linked,
+    });
+
+    return this.toDto(linked);
+  }
+
+  /**
    * Module 6-F — update name/address/isActive.
    * When `requiredCustomerId` is set, site must belong to that customer (CRM wrapper).
    */

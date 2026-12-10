@@ -14,9 +14,11 @@ import {
   listCustomerAssignedGuards,
   listCustomerContacts,
   listCustomerEmployees,
+  listCustomerLinkableSites,
   listCustomerPortalUsers,
   listCustomers,
   listDocuments,
+  linkCustomerSite,
   setCustomerEmployeeSites,
   updateCustomer,
   updateCustomerContact,
@@ -31,6 +33,7 @@ import {
   type CustomerEmployeeStaff,
   type CustomerOverview,
   type CustomerPortalUser,
+  type CustomerSite,
   type CustomerSiteSummary,
   type DocumentObject,
   type InviteCustomerEmployeePortalResult,
@@ -44,6 +47,7 @@ import {
   Download,
   FileText,
   KeyRound,
+  Link2,
   MapPin,
   Plus,
   RefreshCw,
@@ -182,6 +186,11 @@ export default function CustomersPage() {
   });
   const [siteSaving, setSiteSaving] = useState(false);
   const [siteError, setSiteError] = useState<string | null>(null);
+  const [linkSiteOpen, setLinkSiteOpen] = useState(false);
+  const [linkableSites, setLinkableSites] = useState<CustomerSite[]>([]);
+  const [linkableLoading, setLinkableLoading] = useState(false);
+  const [linkSiteSaving, setLinkSiteSaving] = useState(false);
+  const [linkSiteQuery, setLinkSiteQuery] = useState('');
 
   const [assignedGuards, setAssignedGuards] = useState<CustomerAssignedGuard[]>(
     [],
@@ -710,6 +719,50 @@ export default function CustomersPage() {
     }
   }
 
+  async function openLinkSite() {
+    if (!detail) return;
+    setSiteError(null);
+    setLinkSiteQuery('');
+    setLinkableSites([]);
+    setLinkSiteOpen(true);
+    setLinkableLoading(true);
+    try {
+      setLinkableSites(await listCustomerLinkableSites(detail.id));
+    } catch (err) {
+      setSiteError(formatApiError(err));
+      setLinkSiteOpen(false);
+    } finally {
+      setLinkableLoading(false);
+    }
+  }
+
+  async function onLinkSite(site: CustomerSite) {
+    if (!detail) return;
+    setSiteError(null);
+    setLinkSiteSaving(true);
+    try {
+      await linkCustomerSite(detail.id, site.id);
+      setLinkSiteOpen(false);
+      const full = await getCustomer(detail.id);
+      setDetail(full);
+      void loadOverview(detail.id);
+      await refresh();
+    } catch (err) {
+      setSiteError(formatApiError(err));
+    } finally {
+      setLinkSiteSaving(false);
+    }
+  }
+
+  const linkableFiltered = useMemo(() => {
+    const q = linkSiteQuery.trim().toLowerCase();
+    if (!q) return linkableSites;
+    return linkableSites.filter(
+      (s) =>
+        s.name.toLowerCase().includes(q) || s.code.toLowerCase().includes(q),
+    );
+  }, [linkableSites, linkSiteQuery]);
+
   function openSiteEdit(site: CustomerSiteSummary) {
     setSiteError(null);
     setSiteEdit(site);
@@ -776,6 +829,9 @@ export default function CustomersPage() {
     setSiteCreateOpen(false);
     setSiteEdit(null);
     setSiteError(null);
+    setLinkSiteOpen(false);
+    setLinkableSites([]);
+    setLinkSiteQuery('');
     setEmpCreateOpen(false);
     setEmpEdit(null);
     setEmpError(null);
@@ -1478,16 +1534,26 @@ export default function CustomersPage() {
                         Linked sites (
                         {detail.sites?.length ?? detail.siteCount ?? 0})
                       </h3>
-                      <button
-                        type="button"
-                        onClick={() => void openSiteCreate()}
-                        className="inline-flex items-center gap-1 text-xs font-semibold text-[#0078d4] hover:underline"
-                      >
-                        <Plus className="h-3.5 w-3.5" />
-                        Add site
-                      </button>
+                      <div className="flex items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={() => void openLinkSite()}
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-[#605e5c] hover:text-[#323130] hover:underline"
+                        >
+                          <Link2 className="h-3.5 w-3.5" />
+                          Link existing
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void openSiteCreate()}
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-[#0078d4] hover:underline"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          Add site
+                        </button>
+                      </div>
                     </div>
-                    {siteError && !siteCreateOpen && !siteEdit ? (
+                    {siteError && !siteCreateOpen && !siteEdit && !linkSiteOpen ? (
                       <p className="mt-2 rounded-md bg-rose-50 px-3 py-2 text-xs text-rose-700">
                         {siteError}
                       </p>
@@ -1540,9 +1606,10 @@ export default function CustomersPage() {
                       </ul>
                     ) : (
                       <p className="mt-2 text-xs text-[#605e5c]">
-                        No sites yet — use Add site, or{' '}
+                        No sites yet — create one with Add site, or link one
+                        created under{' '}
                         <Link
-                          href="/branch/sites"
+                          href={`/branch/sites?customerId=${detail.id}&create=1`}
                           className="font-semibold text-[#0078d4] hover:underline"
                         >
                           Branch → Sites
@@ -2791,6 +2858,85 @@ export default function CustomersPage() {
               </button>
             </div>
           </form>
+        </Modal>
+      ) : null}
+
+      {linkSiteOpen && detail ? (
+        <Modal
+          title="Link existing site"
+          description={`${detail.name} · choose an unlinked site`}
+          onClose={() => setLinkSiteOpen(false)}
+          size="md"
+        >
+          <div className="space-y-3">
+            <label className="flex items-center gap-2 rounded-lg border border-[#e1dfdd] bg-white px-3 py-2 shadow-sm focus-within:border-[#0078d4] focus-within:ring-1 focus-within:ring-[#0078d4]">
+              <Search className="h-4 w-4 shrink-0 text-[#8a8886]" />
+              <input
+                value={linkSiteQuery}
+                onChange={(e) => setLinkSiteQuery(e.target.value)}
+                placeholder="Search site code or name…"
+                className="w-full bg-transparent text-[13px] outline-none placeholder:text-[#a19f9d]"
+              />
+            </label>
+            {siteError ? (
+              <p className="rounded-md bg-rose-50 px-3 py-2 text-sm text-rose-700">
+                {siteError}
+              </p>
+            ) : null}
+            {linkableLoading ? (
+              <p className="py-6 text-center text-sm text-[#605e5c]">
+                Loading sites…
+              </p>
+            ) : linkableFiltered.length === 0 ? (
+              <p className="rounded-md border border-[#e1dfdd] bg-[#faf9f8] px-3 py-6 text-center text-sm text-[#605e5c]">
+                {linkableSites.length === 0
+                  ? 'No unlinked sites in your branch scope. Create one first under Branch → Sites.'
+                  : 'No site matches that search.'}
+              </p>
+            ) : (
+              <ul className="max-h-72 space-y-2 overflow-y-auto">
+                {linkableFiltered.map((s) => (
+                  <li
+                    key={s.id}
+                    className="flex items-start justify-between gap-3 rounded-lg border border-[#e1dfdd] bg-[#faf9f8] px-3 py-2"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold text-[#323130]">
+                        {s.name}
+                      </p>
+                      <p className="font-mono text-[11px] text-[#605e5c]">
+                        {s.code}
+                        {s.isActive === false ? ' · inactive' : ''}
+                      </p>
+                      {s.address ? (
+                        <p className="mt-0.5 truncate text-[11px] text-[#605e5c]">
+                          {s.address}
+                        </p>
+                      ) : null}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void onLinkSite(s)}
+                      disabled={linkSiteSaving}
+                      className={btnPrimary}
+                    >
+                      <Link2 className="h-3.5 w-3.5" />
+                      Link
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <div className="flex justify-end pt-1">
+              <button
+                type="button"
+                className={btnSecondary}
+                onClick={() => setLinkSiteOpen(false)}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
         </Modal>
       ) : null}
 

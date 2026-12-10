@@ -280,6 +280,26 @@ export const createCustomerSite = (
     token,
   });
 
+/** Sites with no customer yet — candidates for linking from the drawer. */
+export const listCustomerLinkableSites = (customerId: string, token?: string) =>
+  coreFetch<CustomerSite[]>(`/api/v1/customers/${customerId}/linkable-sites`, {
+    token,
+  });
+
+/** Attach an existing unlinked site to this customer. */
+export const linkCustomerSite = (
+  customerId: string,
+  siteId: string,
+  token?: string,
+) =>
+  coreFetch<CustomerSite>(
+    `/api/v1/customers/${customerId}/sites/${siteId}/link`,
+    {
+      method: 'POST',
+      token,
+    },
+  );
+
 /** Module 6-F — edit/deactivate customer-linked site */
 export const updateCustomerSite = (
   customerId: string,

@@ -577,6 +577,42 @@ export class CustomersController {
     });
   }
 
+  @Get(':id/linkable-sites')
+  @UseGuards(PermissionsGuard)
+  @RequirePermissions('customers.manage')
+  @ApiOperation({
+    summary: 'Org sites not yet linked to a customer (for linking)',
+    description:
+      'Branch-scoped list of sites with no customerId. Used by the customer drawer to attach a site created under Branch → Sites.',
+  })
+  @ApiOkResponse({ description: 'Unlinked sites' })
+  async linkableSites(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthUser,
+  ) {
+    await this.service.getById(id, user.organizationId);
+    const sites = await this.sites.list(user.organizationId, user);
+    return sites.filter((site) => !site.customerId);
+  }
+
+  @Post(':id/sites/:siteId/link')
+  @UseGuards(PermissionsGuard)
+  @RequirePermissions('customers.manage')
+  @ApiOperation({
+    summary: 'Link an existing site to this customer (Module 6-E)',
+    description:
+      'Attaches an unlinked org site to :id without re-registering it. Rejects sites already linked to another customer. Audit: site.linked.',
+  })
+  @ApiCreatedResponse({ type: CustomerSiteResponseDto })
+  async linkSite(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('siteId', ParseUUIDPipe) siteId: string,
+    @CurrentUser() user: AuthUser,
+  ) {
+    await this.service.getById(id, user.organizationId);
+    return this.sites.linkToCustomer(siteId, id, user);
+  }
+
   @Get(':id/employees')
   @UseGuards(PermissionsGuard)
   @RequirePermissions('customers.manage')
