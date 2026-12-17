@@ -1,5 +1,6 @@
 import {
   CreateBucketCommand,
+  DeleteObjectCommand,
   HeadBucketCommand,
   PutObjectCommand,
   S3Client,
@@ -111,6 +112,13 @@ export class MinioStorageService implements OnModuleInit {
         Body: params.body,
         ContentType: params.contentType,
       }),
+    );
+  }
+
+  async deleteObject(objectKey: string): Promise<void> {
+    if (!this.ready) return;
+    await this.client.send(
+      new DeleteObjectCommand({ Bucket: this.bucket, Key: objectKey }),
     );
   }
 

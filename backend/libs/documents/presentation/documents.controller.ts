@@ -1,8 +1,11 @@
 import {
   BadRequestException,
+  Body,
   Controller,
+  Delete,
   Get,
   Param,
+  Patch,
   Post,
   Query,
   Req,
@@ -28,6 +31,7 @@ import {
   DocumentDownloadUrlResponseDto,
   DocumentObjectResponseDto,
   ListDocumentsQueryDto,
+  UpdateDocumentDto,
 } from './dto/documents.dto';
 
 type MultipartValue = { type: 'field'; value: unknown };
@@ -174,6 +178,26 @@ export class DocumentsController {
   @ApiOkResponse({ type: DocumentDownloadUrlResponseDto })
   downloadUrl(@Param('id') id: string, @CurrentUser() user: AuthUser) {
     return this.service.downloadUrl(id, user);
+  }
+
+  @Patch(':id')
+  @ApiOperation({
+    summary: 'Edit document (rename and/or link to another resource)',
+  })
+  @ApiOkResponse({ type: DocumentObjectResponseDto })
+  update(
+    @Param('id') id: string,
+    @Body() dto: UpdateDocumentDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.service.update(id, dto, user);
+  }
+
+  @Delete(':id')
+  @ApiOperation({ summary: 'Delete document metadata and stored object' })
+  @ApiOkResponse({ description: 'Deleted' })
+  remove(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.service.remove(id, user);
   }
 
   private fieldString(

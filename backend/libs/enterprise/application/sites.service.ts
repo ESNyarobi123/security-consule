@@ -303,11 +303,18 @@ export class SitesService {
   async remove(
     siteId: string,
     user: AuthUser,
+    opts?: { requiredCustomerId?: string },
   ): Promise<{ deleted: true; id: string }> {
     const existing = await this.prisma.site.findFirst({
       where: { id: siteId, organizationId: user.organizationId },
     });
     if (!existing) throw new NotFoundException('Site not found');
+    if (
+      opts?.requiredCustomerId &&
+      existing.customerId !== opts.requiredCustomerId
+    ) {
+      throw new NotFoundException('Site not found for this customer');
+    }
     assertSiteAccess(user, existing.id);
     assertBranchAccess(user, existing.branchId);
 

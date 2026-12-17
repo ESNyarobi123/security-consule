@@ -342,6 +342,71 @@ export class AccessControlService {
     return this.toEmployeeDto(employee);
   }
 
+  async removeEmployee(
+    employeeId: string,
+    user: AuthUser,
+    opts?: { requiredCustomerId?: string },
+  ): Promise<{ deleted: true; id: string }> {
+    if (isCustomerEmployeeSelfScoped(user)) {
+      throw new ForbiddenException({
+        error: 'FORBIDDEN',
+        message: 'Customer employees cannot delete the staff roster',
+      });
+    }
+    const existing = await this.prisma.customerEmployee.findFirst({
+      where: { id: employeeId, organizationId: user.organizationId },
+    });
+    if (!existing) throw new NotFoundException('Customer employee not found');
+    if (
+      opts?.requiredCustomerId &&
+      existing.customerId !== opts.requiredCustomerId
+    ) {
+      throw new NotFoundException('Customer employee not found for this customer');
+    }
+    await this.assertCustomerInOrg(existing.customerId, user.organizationId);
+
+    let linkedUserDeleted = false;
+    await this.prisma.$transaction(async (tx) => {
+      if (existing.userId) {
+        const linked = await tx.user.findFirst({
+          where: { id: existing.userId, organizationId: user.organizationId },
+          include: { roles: { include: { role: true } } },
+        });
+        if (linked) {
+          const roles = linked.roles.map((r) => r.role.code);
+          if (roles.some((code) => code !== 'CUSTOMER_EMPLOYEE')) {
+            throw new ConflictException({
+              error: 'LINKED_USER_HAS_OTHER_ROLES',
+              message:
+                'Linked portal user has other roles; remove those roles or unlink before deleting the employee',
+            });
+          }
+          await tx.user.delete({ where: { id: linked.id } });
+          linkedUserDeleted = true;
+        }
+      }
+      await tx.customerEmployeeSiteAccess.deleteMany({
+        where: {
+          employeeId: existing.id,
+          organizationId: user.organizationId,
+        },
+      });
+      await tx.customerEmployee.delete({ where: { id: existing.id } });
+    });
+
+    await this.audit.record({
+      organizationId: user.organizationId,
+      actorId: user.id,
+      action: 'access.employee.deleted',
+      resourceType: 'CustomerEmployee',
+      resourceId: existing.id,
+      before: existing,
+      after: { deleted: true, linkedUserDeleted },
+    });
+
+    return { deleted: true, id: existing.id };
+  }
+
   async recordEntry(
     dto: CreateAccessEntryDto,
     user: AuthUser,

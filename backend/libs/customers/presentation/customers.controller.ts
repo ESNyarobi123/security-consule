@@ -610,6 +610,22 @@ export class CustomersController {
     return sites.filter((site) => !site.customerId);
   }
 
+  @Delete(':id/sites/:siteId')
+  @UseGuards(PermissionsGuard)
+  @RequirePermissions('customers.manage')
+  @ApiOperation({
+    summary: 'Delete a site linked to this customer (when no operational history)',
+  })
+  @ApiOkResponse({ description: 'Deleted' })
+  async deleteSite(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('siteId', ParseUUIDPipe) siteId: string,
+    @CurrentUser() user: AuthUser,
+  ) {
+    await this.service.getById(id, user.organizationId);
+    return this.sites.remove(siteId, user, { requiredCustomerId: id });
+  }
+
   @Post(':id/sites/:siteId/link')
   @UseGuards(PermissionsGuard)
   @RequirePermissions('customers.manage')
@@ -693,6 +709,26 @@ export class CustomersController {
   ) {
     await this.service.getById(id, user.organizationId);
     return this.access.updateEmployee(employeeId, dto, user, {
+      requiredCustomerId: id,
+    });
+  }
+
+  @Delete(':id/employees/:employeeId')
+  @UseGuards(PermissionsGuard)
+  @RequirePermissions('customers.manage')
+  @ApiOperation({
+    summary: 'Delete a customer employee (and linked portal login)',
+    description:
+      'Deletes the employee, their site grants and the linked CUSTOMER_EMPLOYEE portal login when present. Audit: access.employee.deleted.',
+  })
+  @ApiOkResponse({ description: 'Deleted' })
+  async deleteEmployee(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('employeeId', ParseUUIDPipe) employeeId: string,
+    @CurrentUser() user: AuthUser,
+  ) {
+    await this.service.getById(id, user.organizationId);
+    return this.access.removeEmployee(employeeId, user, {
       requiredCustomerId: id,
     });
   }

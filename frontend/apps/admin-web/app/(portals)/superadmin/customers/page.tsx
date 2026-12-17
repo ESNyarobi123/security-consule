@@ -1,10 +1,17 @@
 'use client';
 
 import {
+  createContract,
   createCustomerContact,
   createCustomerEmployee,
   createCustomerSite,
+  createDeployment,
+  deleteContract,
   deleteCustomer,
+  deleteCustomerEmployee,
+  deleteCustomerSite,
+  deleteDeployment,
+  deleteDocument,
   getCustomer,
   getCustomerEmployeeSites,
   getCustomerOverview,
@@ -12,6 +19,7 @@ import {
   inviteCustomerEmployeePortal,
   inviteCustomerPortalUser,
   listBranches,
+  listContracts,
   listCustomerAssignedGuards,
   listCustomerContacts,
   listCustomerEmployees,
@@ -19,14 +27,19 @@ import {
   listCustomerPortalUsers,
   listCustomers,
   listDocuments,
+  listGuards,
   linkCustomerSite,
   setCustomerEmployeeSites,
+  updateContract,
   updateCustomer,
   updateCustomerContact,
   updateCustomerEmployee,
   updateCustomerSite,
+  updateDeployment,
+  updateDocument,
   uploadDocument,
   type Branch,
+  type Contract,
   type Customer,
   type CustomerAssignedGuard,
   type CustomerContact,
@@ -37,6 +50,7 @@ import {
   type CustomerSite,
   type CustomerSiteSummary,
   type DocumentObject,
+  type Guard,
   type InviteCustomerEmployeePortalResult,
   type InviteCustomerPortalUserResult,
   type UpdateCustomerBody,
@@ -166,6 +180,45 @@ export default function CustomersPage() {
   const [docsError, setDocsError] = useState<string | null>(null);
   const [docsUploading, setDocsUploading] = useState(false);
   const [docsFile, setDocsFile] = useState<File | null>(null);
+  const [docEdit, setDocEdit] = useState<DocumentObject | null>(null);
+  const [docEditName, setDocEditName] = useState('');
+  const [docEditTarget, setDocEditTarget] = useState('Customer');
+  const [docSaving, setDocSaving] = useState(false);
+  const [docEditError, setDocEditError] = useState<string | null>(null);
+
+  const [customerContracts, setCustomerContracts] = useState<Contract[]>([]);
+  const [contractsLoading, setContractsLoading] = useState(false);
+  const [contractsError, setContractsError] = useState<string | null>(null);
+  const [contractModalOpen, setContractModalOpen] = useState(false);
+  const [contractEdit, setContractEdit] = useState<Contract | null>(null);
+  const [contractForm, setContractForm] = useState({
+    contractNumber: '',
+    title: '',
+    startDate: '',
+    endDate: '',
+    monthlyFee: '',
+    currency: 'TZS',
+    siteIds: [] as string[],
+  });
+  const [contractSaving, setContractSaving] = useState(false);
+  const [contractFormError, setContractFormError] = useState<string | null>(
+    null,
+  );
+
+  const [guardModalOpen, setGuardModalOpen] = useState(false);
+  const [guardEdit, setGuardEdit] = useState<CustomerAssignedGuard | null>(
+    null,
+  );
+  const [guardChoices, setGuardChoices] = useState<Guard[]>([]);
+  const [guardForm, setGuardForm] = useState({
+    guardId: '',
+    siteId: '',
+    contractId: '',
+    startDate: '',
+    endDate: '',
+  });
+  const [guardSaving, setGuardSaving] = useState(false);
+  const [guardFormError, setGuardFormError] = useState<string | null>(null);
 
   const [overview, setOverview] = useState<CustomerOverview | null>(null);
   const [overviewLoading, setOverviewLoading] = useState(false);
@@ -382,6 +435,263 @@ export default function CustomersPage() {
       setGuardsError(formatApiError(err));
     } finally {
       setGuardsLoading(false);
+    }
+  }
+
+  async function loadCustomerContracts(customerId: string) {
+    setContractsLoading(true);
+    setContractsError(null);
+    try {
+      setCustomerContracts(await listContracts({ customerId }));
+    } catch (err) {
+      setCustomerContracts([]);
+      setContractsError(formatApiError(err));
+    } finally {
+      setContractsLoading(false);
+    }
+  }
+
+  function openContractCreate() {
+    if (!detail) return;
+    const n = Date.now().toString().slice(-6);
+    const start = new Date().toISOString().slice(0, 10);
+    const endDate = new Date();
+    endDate.setFullYear(endDate.getFullYear() + 1);
+    setContractEdit(null);
+    setContractForm({
+      contractNumber: `CTR-${n}`,
+      title: 'Manned guarding services',
+      startDate: start,
+      endDate: endDate.toISOString().slice(0, 10),
+      monthlyFee: '4500000',
+      currency: 'TZS',
+      siteIds: (detail.sites ?? []).slice(0, 1).map((s) => s.id),
+    });
+    setContractFormError(null);
+    setContractModalOpen(true);
+  }
+
+  function openContractEdit(c: Contract) {
+    setContractEdit(c);
+    setContractForm({
+      contractNumber: c.contractNumber,
+      title: c.title,
+      startDate: c.startDate.slice(0, 10),
+      endDate: c.endDate.slice(0, 10),
+      monthlyFee: String(Number(c.monthlyFee ?? 0)),
+      currency: c.currency || 'TZS',
+      siteIds:
+        c.siteIds && c.siteIds.length > 0
+          ? c.siteIds
+          : (c.sites ?? []).map((s) => s.id),
+    });
+    setContractFormError(null);
+    setContractModalOpen(true);
+  }
+
+  async function onSaveContract(e: FormEvent) {
+    e.preventDefault();
+    if (!detail || !contractForm.title.trim()) return;
+    setContractSaving(true);
+    setContractFormError(null);
+    try {
+      const body = {
+        title: contractForm.title.trim(),
+        startDate: contractForm.startDate,
+        endDate: contractForm.endDate,
+        monthlyFee: Number(contractForm.monthlyFee),
+        currency: contractForm.currency.trim() || 'TZS',
+        siteIds: contractForm.siteIds,
+      };
+      if (contractEdit) {
+        await updateContract(contractEdit.id, body);
+      } else {
+        await createContract({
+          customerId: detail.id,
+          contractNumber: contractForm.contractNumber.trim(),
+          serviceTypes: ['SECURITY_GUARD'],
+          ...body,
+        });
+      }
+      setContractModalOpen(false);
+      setContractEdit(null);
+      await loadCustomerContracts(detail.id);
+      await loadOverview(detail.id);
+    } catch (err) {
+      setContractFormError(formatApiError(err));
+    } finally {
+      setContractSaving(false);
+    }
+  }
+
+  async function onDeleteContract(c: Contract) {
+    if (!detail) return;
+    if (
+      !window.confirm(
+        `Delete contract ${c.contractNumber}? Only works when it has no deployments or invoices.`,
+      )
+    ) {
+      return;
+    }
+    setContractsError(null);
+    try {
+      await deleteContract(c.id);
+      await loadCustomerContracts(detail.id);
+      await loadOverview(detail.id);
+    } catch (err) {
+      setContractsError(formatApiError(err));
+    }
+  }
+
+  function toggleContractSite(siteId: string) {
+    setContractForm((f) => ({
+      ...f,
+      siteIds: f.siteIds.includes(siteId)
+        ? f.siteIds.filter((id) => id !== siteId)
+        : [...f.siteIds, siteId],
+    }));
+  }
+
+  async function loadGuardChoices() {
+    try {
+      setGuardChoices(await listGuards());
+    } catch {
+      setGuardChoices([]);
+    }
+  }
+
+  function openGuardAssign() {
+    if (!detail) return;
+    setGuardEdit(null);
+    setGuardForm({
+      guardId: '',
+      siteId: detail.sites?.[0]?.id ?? '',
+      contractId: '',
+      startDate: new Date().toISOString().slice(0, 10),
+      endDate: '',
+    });
+    setGuardFormError(null);
+    setGuardModalOpen(true);
+    void loadGuardChoices();
+  }
+
+  function openGuardEdit(g: CustomerAssignedGuard) {
+    setGuardEdit(g);
+    setGuardForm({
+      guardId: g.guardId,
+      siteId: g.siteId,
+      contractId: g.contractId ?? '',
+      startDate: g.startDate.slice(0, 10),
+      endDate: g.endDate ? g.endDate.slice(0, 10) : '',
+    });
+    setGuardFormError(null);
+    setGuardModalOpen(true);
+    void loadGuardChoices();
+  }
+
+  async function onSaveGuard(e: FormEvent) {
+    e.preventDefault();
+    if (!detail) return;
+    if (!guardForm.guardId || !guardForm.siteId || !guardForm.contractId) {
+      setGuardFormError('Select guard, site and billable contract');
+      return;
+    }
+    setGuardSaving(true);
+    setGuardFormError(null);
+    try {
+      if (guardEdit) {
+        await updateDeployment(guardEdit.deploymentId, {
+          guardId: guardForm.guardId,
+          siteId: guardForm.siteId,
+          contractId: guardForm.contractId,
+          startDate: new Date(guardForm.startDate).toISOString(),
+          endDate: guardForm.endDate
+            ? new Date(guardForm.endDate).toISOString()
+            : null,
+        });
+      } else {
+        await createDeployment({
+          guardId: guardForm.guardId,
+          siteId: guardForm.siteId,
+          contractId: guardForm.contractId,
+          startDate: new Date(guardForm.startDate).toISOString(),
+          ...(guardForm.endDate
+            ? { endDate: new Date(guardForm.endDate).toISOString() }
+            : {}),
+        });
+      }
+      setGuardModalOpen(false);
+      setGuardEdit(null);
+      await loadAssignedGuards(detail.id, guardsFilter);
+      await loadOverview(detail.id);
+    } catch (err) {
+      setGuardFormError(formatApiError(err));
+    } finally {
+      setGuardSaving(false);
+    }
+  }
+
+  async function onDeleteGuard(g: CustomerAssignedGuard) {
+    if (!detail) return;
+    if (
+      !window.confirm(
+        `Delete deployment of ${g.fullName ?? g.guardNumber} at ${g.siteCode}?`,
+      )
+    ) {
+      return;
+    }
+    setGuardsError(null);
+    try {
+      await deleteDeployment(g.deploymentId);
+      await loadAssignedGuards(detail.id, guardsFilter);
+      await loadOverview(detail.id);
+    } catch (err) {
+      setGuardsError(formatApiError(err));
+    }
+  }
+
+  function openDocEdit(d: DocumentObject) {
+    setDocEdit(d);
+    setDocEditName(d.fileName);
+    setDocEditTarget('Customer');
+    setDocEditError(null);
+  }
+
+  async function onSaveDocEdit(e: FormEvent) {
+    e.preventDefault();
+    if (!detail || !docEdit || !docEditName.trim()) return;
+    setDocSaving(true);
+    setDocEditError(null);
+    try {
+      let resourceType = 'Customer';
+      let resourceId = detail.id;
+      if (docEditTarget.startsWith('Contract:')) {
+        resourceType = 'Contract';
+        resourceId = docEditTarget.slice('Contract:'.length);
+      }
+      await updateDocument(docEdit.id, {
+        fileName: docEditName.trim(),
+        resourceType,
+        resourceId,
+      });
+      setDocEdit(null);
+      await loadCustomerDocs(detail.id);
+    } catch (err) {
+      setDocEditError(formatApiError(err));
+    } finally {
+      setDocSaving(false);
+    }
+  }
+
+  async function onDeleteDoc(d: DocumentObject) {
+    if (!detail) return;
+    if (!window.confirm(`Delete document “${d.fileName}”?`)) return;
+    setDocsError(null);
+    try {
+      await deleteDocument(d.id);
+      await loadCustomerDocs(detail.id);
+    } catch (err) {
+      setDocsError(formatApiError(err));
     }
   }
 
@@ -656,6 +966,29 @@ export default function CustomersPage() {
     }
   }
 
+  async function onDeleteEmployee(emp: CustomerEmployeeStaff) {
+    if (!detail) return;
+    if (
+      !window.confirm(
+        `Delete customer employee ${emp.fullName}? This also removes their linked portal login.`,
+      )
+    ) {
+      return;
+    }
+    setEmpError(null);
+    setEmpSaving(true);
+    try {
+      await deleteCustomerEmployee(detail.id, emp.id);
+      await loadEmployees(detail.id);
+      void loadPortalUsers(detail.id);
+      void loadOverview(detail.id);
+    } catch (err) {
+      setEmpError(formatApiError(err));
+    } finally {
+      setEmpSaving(false);
+    }
+  }
+
   async function onInviteEmployeePortal(emp: CustomerEmployeeStaff) {
     if (!detail) return;
     setEmpError(null);
@@ -816,6 +1149,31 @@ export default function CustomersPage() {
     }
   }
 
+  async function onDeleteSite(site: CustomerSiteSummary) {
+    if (!detail) return;
+    if (
+      !window.confirm(
+        `Delete site ${site.code} — ${site.name}? This only works when it has no deployments, shifts, attendance, incidents or contract links.`,
+      )
+    ) {
+      return;
+    }
+    setSiteError(null);
+    setSiteSaving(true);
+    try {
+      await deleteCustomerSite(detail.id, site.id);
+      const full = await getCustomer(detail.id);
+      setDetail(full);
+      void loadOverview(detail.id);
+      void loadCustomerContracts(detail.id);
+      await refresh();
+    } catch (err) {
+      setSiteError(formatApiError(err));
+    } finally {
+      setSiteSaving(false);
+    }
+  }
+
   async function openDetail(row: Customer) {
     setDetail(row);
     setEditMode(false);
@@ -825,6 +1183,14 @@ export default function CustomersPage() {
     setInviteError(null);
     setDocsFile(null);
     setDocsError(null);
+    setDocEdit(null);
+    setCustomerContracts([]);
+    setContractsError(null);
+    setContractModalOpen(false);
+    setContractEdit(null);
+    setGuardModalOpen(false);
+    setGuardEdit(null);
+    setGuardChoices([]);
     setOverview(null);
     setOverviewError(null);
     setSiteCreateOpen(false);
@@ -848,6 +1214,7 @@ export default function CustomersPage() {
     setDetailLoading(true);
     void loadPortalUsers(row.id);
     void loadCustomerDocs(row.id);
+    void loadCustomerContracts(row.id);
     void loadOverview(row.id);
     void loadAssignedGuards(row.id, 'ACTIVE');
     void loadContacts(row.id);
@@ -1622,6 +1989,14 @@ export default function CustomersPage() {
                                     ? 'Reactivate'
                                     : 'Deactivate'}
                                 </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void onDeleteSite(s)}
+                                  className="text-xs font-semibold text-rose-600 hover:underline"
+                                  disabled={siteSaving}
+                                >
+                                  Delete
+                                </button>
                               </div>
                             </div>
                           </li>
@@ -1639,6 +2014,95 @@ export default function CustomersPage() {
                         </Link>
                         .
                       </p>
+                    )}
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="text-[11px] font-semibold uppercase tracking-wide text-[#605e5c]">
+                        Contracts ({customerContracts.length})
+                      </h3>
+                      <div className="flex items-center gap-3">
+                        <Link
+                          href={`/superadmin/contracts?customerId=${detail.id}`}
+                          className="text-xs font-semibold text-[#605e5c] hover:text-[#323130] hover:underline"
+                        >
+                          Open contracts
+                        </Link>
+                        <button
+                          type="button"
+                          onClick={openContractCreate}
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-[#0078d4] hover:underline"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          New contract
+                        </button>
+                      </div>
+                    </div>
+                    {contractsError ? (
+                      <p className="mt-2 rounded-md bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                        {contractsError}
+                      </p>
+                    ) : null}
+                    {contractsLoading ? (
+                      <p className="mt-2 text-xs text-[#605e5c]">Loading…</p>
+                    ) : customerContracts.length === 0 ? (
+                      <p className="mt-2 text-xs text-[#605e5c]">
+                        No contracts yet — create one with New contract.
+                      </p>
+                    ) : (
+                      <ul className="mt-2 max-h-48 space-y-2 overflow-y-auto">
+                        {customerContracts.map((c) => (
+                          <li
+                            key={c.id}
+                            className="rounded-lg border border-[#e1dfdd] bg-[#faf9f8] px-3 py-2 text-sm"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <p className="font-semibold text-[#323130]">
+                                  <span className="font-mono">{c.contractNumber}</span>
+                                  <span className="ml-1 font-normal text-[#605e5c]">
+                                    · {c.title}
+                                  </span>
+                                </p>
+                                <p className="text-[11px] text-[#605e5c]">
+                                  {[
+                                    c.status,
+                                    c.sites && c.sites.length
+                                      ? `sites: ${c.sites.map((s) => s.code).join(', ')}`
+                                      : 'no sites',
+                                    `${c.startDate.slice(0, 10)} → ${c.endDate.slice(0, 10)}`,
+                                    `${c.currency} ${Number(c.monthlyFee || 0).toLocaleString()}`,
+                                  ]
+                                    .filter(Boolean)
+                                    .join(' · ')}
+                                </p>
+                              </div>
+                              <div className="flex shrink-0 flex-col items-end gap-1">
+                                {c.status !== 'TERMINATED' &&
+                                c.status !== 'CANCELLED' ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => openContractEdit(c)}
+                                    className="text-xs font-semibold text-[#0078d4] hover:underline"
+                                    disabled={contractSaving}
+                                  >
+                                    Edit
+                                  </button>
+                                ) : null}
+                                <button
+                                  type="button"
+                                  onClick={() => void onDeleteContract(c)}
+                                  className="text-xs font-semibold text-rose-600 hover:underline"
+                                  disabled={contractSaving}
+                                >
+                                  Delete
+                                </button>
+                              </div>
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
                     )}
                   </div>
 
@@ -1747,6 +2211,14 @@ export default function CustomersPage() {
                         >
                           {guardsFilter === 'ACTIVE' ? 'Show all' : 'Active only'}
                         </button>
+                        <button
+                          type="button"
+                          onClick={openGuardAssign}
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-[#0078d4] hover:underline"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          Assign guard
+                        </button>
                         <Link
                           href="/operations/guards"
                           className="inline-flex items-center gap-1 text-xs font-semibold text-[#0078d4] hover:underline"
@@ -1783,28 +2255,50 @@ export default function CustomersPage() {
                             key={g.deploymentId}
                             className="rounded-lg border border-[#e1dfdd] bg-[#faf9f8] px-3 py-2 text-sm"
                           >
-                            <p className="font-semibold text-[#323130]">
-                              {g.fullName ?? g.guardNumber}
-                              {g.deploymentStatus !== 'ACTIVE' ? (
-                                <span className="ml-1 text-[11px] font-normal text-[#a19f9d]">
-                                  {g.deploymentStatus.toLowerCase()}
-                                </span>
-                              ) : null}
-                            </p>
-                            <p className="text-[11px] text-[#605e5c]">
-                              {[
-                                g.guardNumber,
-                                `${g.siteCode} · ${g.siteName}`,
-                                g.contractNumber,
-                                `from ${g.startDate}`,
-                                g.endDate ? `to ${g.endDate}` : null,
-                                g.guardStatus !== 'ACTIVE'
-                                  ? `guard ${g.guardStatus.toLowerCase()}`
-                                  : null,
-                              ]
-                                .filter(Boolean)
-                                .join(' · ')}
-                            </p>
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <p className="font-semibold text-[#323130]">
+                                  {g.fullName ?? g.guardNumber}
+                                  {g.deploymentStatus !== 'ACTIVE' ? (
+                                    <span className="ml-1 text-[11px] font-normal text-[#a19f9d]">
+                                      {g.deploymentStatus.toLowerCase()}
+                                    </span>
+                                  ) : null}
+                                </p>
+                                <p className="text-[11px] text-[#605e5c]">
+                                  {[
+                                    g.guardNumber,
+                                    `${g.siteCode} · ${g.siteName}`,
+                                    g.contractNumber,
+                                    `from ${g.startDate}`,
+                                    g.endDate ? `to ${g.endDate}` : null,
+                                    g.guardStatus !== 'ACTIVE'
+                                      ? `guard ${g.guardStatus.toLowerCase()}`
+                                      : null,
+                                  ]
+                                    .filter(Boolean)
+                                    .join(' · ')}
+                                </p>
+                              </div>
+                              <div className="flex shrink-0 flex-col items-end gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => openGuardEdit(g)}
+                                  className="text-xs font-semibold text-[#0078d4] hover:underline"
+                                  disabled={guardSaving}
+                                >
+                                  Edit
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void onDeleteGuard(g)}
+                                  className="text-xs font-semibold text-rose-600 hover:underline"
+                                  disabled={guardSaving}
+                                >
+                                  Delete
+                                </button>
+                              </div>
+                            </div>
                           </li>
                         ))}
                       </ul>
@@ -1914,6 +2408,14 @@ export default function CustomersPage() {
                                   {e.isActive === false
                                     ? 'Reactivate'
                                     : 'Deactivate'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void onDeleteEmployee(e)}
+                                  className="text-xs font-semibold text-rose-600 hover:underline"
+                                  disabled={empSaving}
+                                >
+                                  Delete
                                 </button>
                               </div>
                             </div>
@@ -2077,14 +2579,30 @@ export default function CustomersPage() {
                                 {(d.sizeBytes / 1024).toFixed(1)} KB
                               </p>
                             </div>
-                            <button
-                              type="button"
-                              onClick={() => void onDownloadCustomerDoc(d)}
-                              className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-[#0078d4] hover:underline"
-                            >
-                              <Download className="h-3.5 w-3.5" />
-                              Open
-                            </button>
+                            <div className="flex shrink-0 items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => void onDownloadCustomerDoc(d)}
+                                className="inline-flex items-center gap-1 text-xs font-semibold text-[#0078d4] hover:underline"
+                              >
+                                <Download className="h-3.5 w-3.5" />
+                                Open
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => openDocEdit(d)}
+                                className="text-xs font-semibold text-[#0078d4] hover:underline"
+                              >
+                                Edit
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void onDeleteDoc(d)}
+                                className="text-xs font-semibold text-rose-600 hover:underline"
+                              >
+                                Delete
+                              </button>
+                            </div>
                           </li>
                         ))}
                       </ul>
@@ -3140,6 +3658,369 @@ export default function CustomersPage() {
             </form>
           </div>
         </div>
+      ) : null}
+
+      {contractModalOpen && detail ? (
+        <Modal
+          title={contractEdit ? `Edit ${contractEdit.contractNumber}` : 'New contract'}
+          description={`Customer: ${detail.name}`}
+          onClose={() => {
+            setContractModalOpen(false);
+            setContractEdit(null);
+          }}
+          size="lg"
+        >
+          <form onSubmit={(e) => void onSaveContract(e)} className="space-y-3">
+            {contractFormError ? (
+              <p className="rounded-md bg-rose-50 px-3 py-2 text-sm text-rose-700">
+                {contractFormError}
+              </p>
+            ) : null}
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="block text-sm font-medium text-[#323130]">
+                Contract number
+                <input
+                  className={`mt-1 ${inputCls}`}
+                  value={contractForm.contractNumber}
+                  onChange={(e) =>
+                    setContractForm((f) => ({
+                      ...f,
+                      contractNumber: e.target.value,
+                    }))
+                  }
+                  disabled={contractEdit != null}
+                  required
+                />
+              </label>
+              <label className="block text-sm font-medium text-[#323130]">
+                Title
+                <input
+                  className={`mt-1 ${inputCls}`}
+                  value={contractForm.title}
+                  onChange={(e) =>
+                    setContractForm((f) => ({ ...f, title: e.target.value }))
+                  }
+                  required
+                />
+              </label>
+              <label className="block text-sm font-medium text-[#323130]">
+                Start date
+                <input
+                  type="date"
+                  className={`mt-1 ${inputCls}`}
+                  value={contractForm.startDate}
+                  onChange={(e) =>
+                    setContractForm((f) => ({
+                      ...f,
+                      startDate: e.target.value,
+                    }))
+                  }
+                  required
+                />
+              </label>
+              <label className="block text-sm font-medium text-[#323130]">
+                End date
+                <input
+                  type="date"
+                  className={`mt-1 ${inputCls}`}
+                  value={contractForm.endDate}
+                  onChange={(e) =>
+                    setContractForm((f) => ({ ...f, endDate: e.target.value }))
+                  }
+                  required
+                />
+              </label>
+              <label className="block text-sm font-medium text-[#323130]">
+                Monthly fee
+                <input
+                  type="number"
+                  min={0}
+                  className={`mt-1 ${inputCls}`}
+                  value={contractForm.monthlyFee}
+                  onChange={(e) =>
+                    setContractForm((f) => ({
+                      ...f,
+                      monthlyFee: e.target.value,
+                    }))
+                  }
+                  required
+                />
+              </label>
+              <label className="block text-sm font-medium text-[#323130]">
+                Currency
+                <input
+                  className={`mt-1 ${inputCls}`}
+                  value={contractForm.currency}
+                  onChange={(e) =>
+                    setContractForm((f) => ({
+                      ...f,
+                      currency: e.target.value,
+                    }))
+                  }
+                />
+              </label>
+            </div>
+            <div>
+              <p className="text-sm font-medium text-[#323130]">
+                Covered sites
+              </p>
+              {(detail.sites ?? []).length === 0 ? (
+                <p className="mt-1 text-xs text-[#605e5c]">
+                  Add or link a site first — a contract must cover at least one
+                  site before a guard can be deployed.
+                </p>
+              ) : (
+                <div className="mt-2 grid max-h-36 gap-2 overflow-y-auto sm:grid-cols-2">
+                  {(detail.sites ?? []).map((s) => (
+                    <label
+                      key={s.id}
+                      className="flex cursor-pointer items-center gap-2 rounded-lg border border-[#e1dfdd] bg-white px-3 py-2 text-sm"
+                    >
+                      <input
+                        type="checkbox"
+                        className="h-4 w-4 accent-[#0078d4]"
+                        checked={contractForm.siteIds.includes(s.id)}
+                        onChange={() => toggleContractSite(s.id)}
+                      />
+                      <span className="min-w-0 truncate">
+                        <span className="font-mono text-[11px]">{s.code}</span>
+                        <span className="text-[#605e5c]"> — {s.name}</span>
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              )}
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                className={btnSecondary}
+                onClick={() => {
+                  setContractModalOpen(false);
+                  setContractEdit(null);
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className={btnPrimary}
+                disabled={contractSaving}
+              >
+                {contractSaving
+                  ? 'Saving…'
+                  : contractEdit
+                    ? 'Save changes'
+                    : 'Create contract'}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      ) : null}
+
+      {guardModalOpen && detail ? (
+        <Modal
+          title={guardEdit ? 'Edit assigned guard' : 'Assign guard'}
+          description={`Customer: ${detail.name}`}
+          onClose={() => {
+            setGuardModalOpen(false);
+            setGuardEdit(null);
+          }}
+          size="lg"
+        >
+          <form onSubmit={(e) => void onSaveGuard(e)} className="space-y-3">
+            {guardFormError ? (
+              <p className="rounded-md bg-rose-50 px-3 py-2 text-sm text-rose-700">
+                {guardFormError}
+              </p>
+            ) : null}
+            <label className="block text-sm font-medium text-[#323130]">
+              Guard
+              <select
+                className={`mt-1 ${inputCls}`}
+                value={guardForm.guardId}
+                onChange={(e) =>
+                  setGuardForm((f) => ({ ...f, guardId: e.target.value }))
+                }
+                required
+              >
+                <option value="">Select guard…</option>
+                {guardChoices
+                  .filter(
+                    (g) =>
+                      (g.deploymentEligible ||
+                        g.id === guardEdit?.guardId) &&
+                      (g.status === 'ACTIVE' ||
+                        g.status === 'AVAILABLE' ||
+                        g.id === guardEdit?.guardId),
+                  )
+                  .map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {(g.fullName ?? g.employeeNumber) + ` (${g.employeeNumber})`}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="block text-sm font-medium text-[#323130]">
+                Site
+                <select
+                  className={`mt-1 ${inputCls}`}
+                  value={guardForm.siteId}
+                  onChange={(e) =>
+                    setGuardForm((f) => ({ ...f, siteId: e.target.value }))
+                  }
+                  required
+                >
+                  <option value="">Select site…</option>
+                  {(detail.sites ?? []).map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.code} — {s.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="block text-sm font-medium text-[#323130]">
+                Contract
+                <select
+                  className={`mt-1 ${inputCls}`}
+                  value={guardForm.contractId}
+                  onChange={(e) =>
+                    setGuardForm((f) => ({ ...f, contractId: e.target.value }))
+                  }
+                  required
+                >
+                  <option value="">Select billable contract…</option>
+                  {customerContracts
+                    .filter(
+                      (c) =>
+                        ['APPROVED', 'ACTIVE', 'EXPIRING'].includes(
+                          c.status.toUpperCase(),
+                        ) || c.id === guardEdit?.contractId,
+                    )
+                    .map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.contractNumber} — {c.title} ({c.status})
+                      </option>
+                    ))}
+                </select>
+                {customerContracts.every(
+                  (c) =>
+                    !['APPROVED', 'ACTIVE', 'EXPIRING'].includes(
+                      c.status.toUpperCase(),
+                    ),
+                ) ? (
+                  <span className="mt-1 block text-[11px] text-amber-800">
+                    No billable contract yet — submit and approve a contract
+                    first (Contracts → Open contracts).
+                  </span>
+                ) : null}
+              </label>
+              <label className="block text-sm font-medium text-[#323130]">
+                Start date
+                <input
+                  type="date"
+                  className={`mt-1 ${inputCls}`}
+                  value={guardForm.startDate}
+                  onChange={(e) =>
+                    setGuardForm((f) => ({
+                      ...f,
+                      startDate: e.target.value,
+                    }))
+                  }
+                  required
+                />
+              </label>
+              <label className="block text-sm font-medium text-[#323130]">
+                End date (optional)
+                <input
+                  type="date"
+                  className={`mt-1 ${inputCls}`}
+                  value={guardForm.endDate}
+                  onChange={(e) =>
+                    setGuardForm((f) => ({ ...f, endDate: e.target.value }))
+                  }
+                />
+              </label>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                className={btnSecondary}
+                onClick={() => {
+                  setGuardModalOpen(false);
+                  setGuardEdit(null);
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className={btnPrimary}
+                disabled={guardSaving}
+              >
+                {guardSaving
+                  ? 'Saving…'
+                  : guardEdit
+                    ? 'Save changes'
+                    : 'Assign guard'}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      ) : null}
+
+      {docEdit && detail ? (
+        <Modal
+          title="Edit document"
+          description={detail.name}
+          onClose={() => setDocEdit(null)}
+          size="md"
+        >
+          <form onSubmit={(e) => void onSaveDocEdit(e)} className="space-y-3">
+            {docEditError ? (
+              <p className="rounded-md bg-rose-50 px-3 py-2 text-sm text-rose-700">
+                {docEditError}
+              </p>
+            ) : null}
+            <label className="block text-sm font-medium text-[#323130]">
+              File name
+              <input
+                className={`mt-1 ${inputCls}`}
+                value={docEditName}
+                onChange={(e) => setDocEditName(e.target.value)}
+                required
+              />
+            </label>
+            <label className="block text-sm font-medium text-[#323130]">
+              Linked to
+              <select
+                className={`mt-1 ${inputCls}`}
+                value={docEditTarget}
+                onChange={(e) => setDocEditTarget(e.target.value)}
+              >
+                <option value="Customer">Customer — {detail.name}</option>
+                {customerContracts.map((c) => (
+                  <option key={c.id} value={`Contract:${c.id}`}>
+                    Contract {c.contractNumber} — {c.title}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                className={btnSecondary}
+                onClick={() => setDocEdit(null)}
+              >
+                Cancel
+              </button>
+              <button type="submit" className={btnPrimary} disabled={docSaving}>
+                {docSaving ? 'Saving…' : 'Save changes'}
+              </button>
+            </div>
+          </form>
+        </Modal>
       ) : null}
     </div>
   );

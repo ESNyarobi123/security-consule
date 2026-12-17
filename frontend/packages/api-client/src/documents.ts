@@ -168,3 +168,20 @@ export const getDocumentDownloadUrl = (id: string, token?: string) =>
   coreFetch<DocumentDownloadUrl>(`/api/v1/documents/${id}/download-url`, {
     token,
   });
+
+export const updateDocument = (
+  id: string,
+  body: { fileName?: string; resourceType?: string; resourceId?: string },
+  token?: string,
+) =>
+  coreFetch<DocumentObject>(`/api/v1/documents/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(body),
+    token,
+  });
+
+export const deleteDocument = (id: string, token?: string) =>
+  coreFetch<{ deleted: boolean; id: string }>(`/api/v1/documents/${id}`, {
+    method: 'DELETE',
+    token,
+  });

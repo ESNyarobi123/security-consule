@@ -735,6 +735,26 @@ export const deleteCustomer = (id: string, token?: string) =>
     token,
   });
 
+export const deleteCustomerSite = (
+  customerId: string,
+  siteId: string,
+  token?: string,
+) =>
+  coreFetch<{ deleted: boolean; id: string }>(
+    `/api/v1/customers/${customerId}/sites/${siteId}`,
+    { method: 'DELETE', token },
+  );
+
+export const deleteCustomerEmployee = (
+  customerId: string,
+  employeeId: string,
+  token?: string,
+) =>
+  coreFetch<{ deleted: boolean; id: string }>(
+    `/api/v1/customers/${customerId}/employees/${employeeId}`,
+    { method: 'DELETE', token },
+  );
+
 export type CustomerPortalUser = {
   id: string;
   email: string;

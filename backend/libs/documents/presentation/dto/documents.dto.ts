@@ -12,6 +12,25 @@ export class ListDocumentsQueryDto {
   resourceId!: string;
 }
 
+export class UpdateDocumentDto {
+  @ApiPropertyOptional({ example: 'signed-contract.pdf' })
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  fileName?: string;
+
+  @ApiPropertyOptional({ example: 'Customer' })
+  @IsOptional()
+  @IsString()
+  @MinLength(2)
+  resourceType?: string;
+
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID()
+  resourceId?: string;
+}
+
 export class DocumentObjectResponseDto {
   @ApiProperty()
   id!: string;

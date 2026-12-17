@@ -17,6 +17,7 @@ import { MinioStorageService } from '../infrastructure/minio-storage.service';
 import {
   DocumentDownloadUrlResponseDto,
   DocumentObjectResponseDto,
+  UpdateDocumentDto,
 } from '../presentation/dto/documents.dto';
 
 const MAX_BYTES = 5 * 1024 * 1024;
@@ -549,6 +550,122 @@ export class DocumentsService {
       fileName: row.fileName,
       contentType: row.contentType,
     };
+  }
+
+  async update(
+    id: string,
+    dto: UpdateDocumentDto,
+    user: AuthUser,
+  ): Promise<DocumentObjectResponseDto> {
+    const row = await this.prisma.documentObject.findFirst({
+      where: { id, organizationId: user.organizationId },
+    });
+    if (!row) throw new NotFoundException('Document not found');
+
+    await assertDocumentAccess(
+      this.prisma,
+      row.resourceType,
+      row.resourceId,
+      user,
+      'write',
+    );
+
+    const nextType =
+      dto.resourceType !== undefined
+        ? dto.resourceType.trim()
+        : row.resourceType;
+    const nextResourceId =
+      dto.resourceId !== undefined ? dto.resourceId.trim() : row.resourceId;
+    if (!SUPPORTED_RESOURCE_TYPES.has(nextType)) {
+      throw new BadRequestException(
+        `Unsupported resourceType (allowed: ${[...SUPPORTED_RESOURCE_TYPES].join(', ')})`,
+      );
+    }
+    if (
+      nextType !== row.resourceType ||
+      nextResourceId !== row.resourceId
+    ) {
+      await assertDocumentAccess(
+        this.prisma,
+        nextType,
+        nextResourceId,
+        user,
+        'write',
+      );
+    }
+
+    let fileName = row.fileName;
+    if (dto.fileName !== undefined) {
+      const cleaned = this.sanitizeFileName(dto.fileName.trim());
+      if (!cleaned || cleaned === 'file') {
+        throw new BadRequestException('fileName is required');
+      }
+      const originalExt = this.extensionOf(row.fileName);
+      const nextExt = this.extensionOf(cleaned) || originalExt;
+      if (!ALLOWED_EXT.has(nextExt)) {
+        throw new BadRequestException(
+          'Unsupported file extension (allowed: .pdf .png .jpg .jpeg .webp)',
+        );
+      }
+      fileName = this.extensionOf(cleaned) ? cleaned : `${cleaned}${nextExt}`;
+    }
+
+    const updated = await this.prisma.documentObject.update({
+      where: { id: row.id },
+      data: {
+        fileName,
+        resourceType: nextType,
+        resourceId: nextResourceId,
+      },
+    });
+
+    await this.audit.record({
+      organizationId: user.organizationId,
+      actorId: user.id,
+      action: 'document.updated',
+      resourceType: 'DocumentObject',
+      resourceId: row.id,
+      before: row,
+      after: updated,
+    });
+
+    return this.toDto(updated);
+  }
+
+  async remove(
+    id: string,
+    user: AuthUser,
+  ): Promise<{ deleted: true; id: string }> {
+    const row = await this.prisma.documentObject.findFirst({
+      where: { id, organizationId: user.organizationId },
+    });
+    if (!row) throw new NotFoundException('Document not found');
+
+    await assertDocumentAccess(
+      this.prisma,
+      row.resourceType,
+      row.resourceId,
+      user,
+      'write',
+    );
+
+    try {
+      await this.storage.deleteObject(row.objectKey);
+    } catch {
+      /* metadata delete must still succeed if storage object is already gone */
+    }
+    await this.prisma.documentObject.delete({ where: { id: row.id } });
+
+    await this.audit.record({
+      organizationId: user.organizationId,
+      actorId: user.id,
+      action: 'document.deleted',
+      resourceType: 'DocumentObject',
+      resourceId: row.id,
+      before: row,
+    });
+
+    return { deleted: true, id: row.id };
   }
 
   private sanitizeFileName(name: string): string {
