@@ -83,6 +83,23 @@ export class TrainingService {
     return this.toDto(row);
   }
 
+  async remove(
+    id: string,
+    user: AuthUser,
+  ): Promise<{ deleted: true; id: string }> {
+    const existing = await this.findOrThrow(id, user.organizationId);
+    await this.prisma.trainingRecord.delete({ where: { id } });
+    await this.audit.record({
+      organizationId: user.organizationId,
+      actorId: user.id,
+      action: 'training.deleted',
+      resourceType: 'TrainingRecord',
+      resourceId: id,
+      before: existing,
+    });
+    return { deleted: true, id };
+  }
+
   async list(
     organizationId: string,
     employeeId?: string,

@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   ParseUUIDPipe,
@@ -52,7 +53,7 @@ export class SitesController {
 
   @Patch(':id')
   @ApiOperation({
-    summary: 'Update site (name, address, status, LINDO pin and radius)',
+    summary: 'Update site (code, name, customer, address, status, LINDO pin and radius)',
   })
   @ApiOkResponse({ type: SiteResponseDto })
   update(
@@ -61,5 +62,17 @@ export class SitesController {
     @CurrentUser() user: AuthUser,
   ) {
     return this.service.update(id, dto, user);
+  }
+
+  @Delete(':id')
+  @ApiOperation({
+    summary: 'Delete site with no deployments, shifts, attendance or contract links',
+  })
+  @ApiOkResponse({ description: 'Deleted' })
+  remove(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.service.remove(id, user);
   }
 }

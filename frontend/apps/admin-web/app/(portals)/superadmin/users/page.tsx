@@ -2,6 +2,7 @@
 
 import {
   createUser,
+  deleteUser,
   getPasswordPolicy,
   getUserAccess,
   listLoginHistory,
@@ -18,6 +19,7 @@ import {
   submitUserRoleChange,
   submitUserSuspend,
   suspendUser,
+  updateUser,
   type AccessBranch,
   type AccessSite,
   type AdminRole,
@@ -112,6 +114,14 @@ export default function SuperAdminUsersPage() {
 
   const [resetUserRow, setResetUserRow] = useState<AdminUser | null>(null);
   const [resetPassword, setResetPassword] = useState('TempPass1!');
+
+  const [editUserRow, setEditUserRow] = useState<AdminUser | null>(null);
+  const [editUserForm, setEditUserForm] = useState({
+    fullName: '',
+    email: '',
+    phone: '',
+  });
+  const [editUserBusy, setEditUserBusy] = useState(false);
 
   const [policyOpen, setPolicyOpen] = useState(false);
   const [policy, setPolicy] = useState<PasswordPolicy | null>(null);
@@ -221,6 +231,54 @@ export default function SuperAdminUsersPage() {
       setError(formatApiError(err));
     } finally {
       setCreateBusy(false);
+    }
+  }
+
+  function openEditUser(user: AdminUser) {
+    setEditUserRow(user);
+    setEditUserForm({
+      fullName: user.fullName,
+      email: user.email,
+      phone: user.phone ?? '',
+    });
+  }
+
+  async function saveEditUser() {
+    if (!editUserRow) return;
+    setEditUserBusy(true);
+    setError(null);
+    try {
+      await updateUser(editUserRow.id, {
+        fullName: editUserForm.fullName.trim(),
+        email: editUserForm.email.trim(),
+        phone: editUserForm.phone.trim(),
+      });
+      setEditUserRow(null);
+      await refresh();
+    } catch (err) {
+      setError(formatApiError(err));
+    } finally {
+      setEditUserBusy(false);
+    }
+  }
+
+  async function onDeleteUser(user: AdminUser) {
+    if (
+      !window.confirm(
+        `Delete user ${user.fullName} (${user.email})? This cannot be undone.`,
+      )
+    ) {
+      return;
+    }
+    setBusyId(user.id);
+    setError(null);
+    try {
+      await deleteUser(user.id);
+      await refresh();
+    } catch (err) {
+      setError(formatApiError(err));
+    } finally {
+      setBusyId(null);
     }
   }
 
@@ -680,6 +738,13 @@ export default function SuperAdminUsersPage() {
                         </button>
                         <button
                           type="button"
+                          onClick={() => openEditUser(u)}
+                          className="rounded border border-slate-300 px-2 py-1 text-xs text-slate-700 hover:bg-slate-50"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
                           disabled={!canEditAccess(u)}
                           title={
                             isExternalStaff(u)
@@ -767,6 +832,19 @@ export default function SuperAdminUsersPage() {
                               : 'Request reactivate'}
                           </button>
                         )}
+                        <button
+                          type="button"
+                          disabled={isSelf || busyId === u.id}
+                          title={
+                            isSelf
+                              ? 'You cannot delete your own account'
+                              : 'Delete user permanently'
+                          }
+                          onClick={() => void onDeleteUser(u)}
+                          className="rounded border border-rose-300 px-2 py-1 text-xs text-rose-700 hover:bg-rose-50 disabled:opacity-40"
+                        >
+                          Delete
+                        </button>
                       </div>
                     </td>
                   </tr>
@@ -874,6 +952,67 @@ export default function SuperAdminUsersPage() {
               </button>
             </div>
           </form>
+        </div>
+      ) : null}
+
+      {editUserRow ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
+            <h2 className="text-lg font-semibold text-slate-900">Edit user</h2>
+            <p className="mt-1 text-sm text-slate-500">
+              Update profile details for {editUserRow.email}
+            </p>
+            <label className="mt-4 block text-sm text-slate-600">
+              Full name
+              <input
+                required
+                value={editUserForm.fullName}
+                onChange={(e) =>
+                  setEditUserForm((f) => ({ ...f, fullName: e.target.value }))
+                }
+                className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2"
+              />
+            </label>
+            <label className="mt-3 block text-sm text-slate-600">
+              Email
+              <input
+                required
+                type="email"
+                value={editUserForm.email}
+                onChange={(e) =>
+                  setEditUserForm((f) => ({ ...f, email: e.target.value }))
+                }
+                className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2"
+              />
+            </label>
+            <label className="mt-3 block text-sm text-slate-600">
+              Phone
+              <input
+                value={editUserForm.phone}
+                onChange={(e) =>
+                  setEditUserForm((f) => ({ ...f, phone: e.target.value }))
+                }
+                className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2"
+              />
+            </label>
+            <div className="mt-6 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setEditUserRow(null)}
+                className="rounded-md border border-slate-300 px-3 py-2 text-sm"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={editUserBusy}
+                onClick={() => void saveEditUser()}
+                className="rounded-md bg-[#0078d4] px-3 py-2 text-sm font-semibold text-white disabled:opacity-60"
+              >
+                {editUserBusy ? 'Saving…' : 'Save changes'}
+              </button>
+            </div>
+          </div>
         </div>
       ) : null}
 

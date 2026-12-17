@@ -3,9 +3,11 @@
 import {
   approveEmployeeMovement,
   createEmployeeMovement,
+  deleteEmployeeMovement,
   listEmployeeMovements,
   listEmployees,
   rejectEmployeeMovement,
+  updateEmployeeMovement,
   type Employee,
   type EmployeeMovement,
   type MovementType,
@@ -36,6 +38,7 @@ export default function HrMovementsPage() {
   const [rejectTarget, setRejectTarget] = useState<EmployeeMovement | null>(
     null,
   );
+  const [editTarget, setEditTarget] = useState<EmployeeMovement | null>(null);
   const [query, setQuery] = useState('');
   const sessionUser = useMemo(() => getSessionUser(), []);
 
@@ -94,6 +97,26 @@ export default function HrMovementsPage() {
     }
   };
 
+  const onDelete = async (r: EmployeeMovement) => {
+    if (
+      !window.confirm(
+        `Delete ${r.type} movement for ${employeeName.get(r.employeeId) ?? r.employeeId}?`,
+      )
+    ) {
+      return;
+    }
+    setBusyId(r.id);
+    setError(null);
+    try {
+      await deleteEmployeeMovement(r.id);
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   return (
     <HrShell
       title="Movements"
@@ -135,6 +158,8 @@ export default function HrMovementsPage() {
         busyId={busyId}
         onApprove={(id) => void onApprove(id)}
         onReject={setRejectTarget}
+        onEdit={setEditTarget}
+        onDelete={(r) => void onDelete(r)}
         canAct={(r) => {
           if (norm(r.status) !== 'pending') return false;
           const isOwn =
@@ -176,6 +201,20 @@ export default function HrMovementsPage() {
           onClose={() => setOpen(false)}
           onCreated={async () => {
             setOpen(false);
+            await refresh();
+          }}
+        />
+      ) : null}
+
+      {editTarget ? (
+        <EditMovementModal
+          movement={editTarget}
+          employeeLabel={
+            employeeName.get(editTarget.employeeId) ?? editTarget.employeeId
+          }
+          onClose={() => setEditTarget(null)}
+          onSaved={async () => {
+            setEditTarget(null);
             await refresh();
           }}
         />
@@ -355,6 +394,128 @@ function CreateMovementModal({
             disabled={submitting || employees.length === 0}
           >
             {submitting ? 'Submitting…' : 'Submit'}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function EditMovementModal({
+  movement,
+  employeeLabel,
+  onClose,
+  onSaved,
+}: {
+  movement: EmployeeMovement;
+  employeeLabel: string;
+  onClose: () => void;
+  onSaved: () => Promise<void>;
+}) {
+  const [type, setType] = useState<MovementType>(
+    (movement.type as MovementType) || 'TRANSFER',
+  );
+  const [fromDepartment, setFromDepartment] = useState(
+    movement.fromDepartment ?? '',
+  );
+  const [toDepartment, setToDepartment] = useState(movement.toDepartment ?? '');
+  const [effectiveDate, setEffectiveDate] = useState(
+    movement.effectiveDate.slice(0, 10),
+  );
+  const [reason, setReason] = useState(movement.reason);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    setSubmitting(true);
+    setError(null);
+    try {
+      await updateEmployeeMovement(movement.id, {
+        type,
+        fromDepartment: fromDepartment.trim() || undefined,
+        toDepartment: toDepartment.trim() || undefined,
+        effectiveDate,
+        reason: reason.trim(),
+      });
+      await onSaved();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <Modal
+      title="Edit movement"
+      description={employeeLabel}
+      onClose={onClose}
+      size="lg"
+    >
+      <form onSubmit={onSubmit} className="space-y-3">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="block text-sm font-medium text-[#323130]">
+            Type
+            <select
+              value={type}
+              onChange={(e) => setType(e.target.value as MovementType)}
+              className={inputCls}
+            >
+              <option value="TRANSFER">TRANSFER</option>
+              <option value="PROMOTION">PROMOTION</option>
+              <option value="EXIT">EXIT</option>
+              <option value="REDUNDANCY">REDUNDANCY</option>
+            </select>
+          </label>
+          <label className="block text-sm font-medium text-[#323130]">
+            Effective date
+            <input
+              type="date"
+              value={effectiveDate}
+              onChange={(e) => setEffectiveDate(e.target.value)}
+              className={inputCls}
+              required
+            />
+          </label>
+          <label className="block text-sm font-medium text-[#323130]">
+            From department
+            <input
+              value={fromDepartment}
+              onChange={(e) => setFromDepartment(e.target.value)}
+              className={inputCls}
+            />
+          </label>
+          <label className="block text-sm font-medium text-[#323130]">
+            To department / role
+            <input
+              value={toDepartment}
+              onChange={(e) => setToDepartment(e.target.value)}
+              className={inputCls}
+            />
+          </label>
+        </div>
+        <label className="block text-sm font-medium text-[#323130]">
+          Reason
+          <textarea
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            className={`${inputCls} min-h-[72px]`}
+            required
+            minLength={5}
+          />
+        </label>
+        {error ? (
+          <p className="rounded-md bg-rose-50 px-3 py-2 text-sm text-rose-700">
+            {error}
+          </p>
+        ) : null}
+        <div className="flex justify-end gap-2 pt-1">
+          <button type="button" onClick={onClose} className={btnSecondary}>
+            Cancel
+          </button>
+          <button type="submit" className={btnPrimary} disabled={submitting}>
+            {submitting ? 'Saving…' : 'Save changes'}
           </button>
         </div>
       </form>

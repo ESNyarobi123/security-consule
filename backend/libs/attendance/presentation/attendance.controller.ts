@@ -21,7 +21,11 @@ import {
   ClockOutDto,
   GuardDutyResponseDto,
   LiveLocationItemDto,
+  SupervisorAttendanceResponseDto,
   SupervisorClockInDto,
+  SupervisorMySitesResponseDto,
+  SupervisorSelfClockInDto,
+  SupervisorSelfClockOutDto,
 } from './dto/attendance.dto';
 
 @ApiTags('Attendance')
@@ -85,6 +89,63 @@ export class AttendanceController {
   @ApiOkResponse({ type: AttendanceListItemDto })
   approve(@Param('id') id: string, @CurrentUser() user: AuthUser) {
     return this.service.approve(id, user);
+  }
+
+  /**
+   * Supervisor / field officer self clock-in/out at any assigned site —
+   * visiting multiple sites per shift is supported (one open visit per site).
+   */
+  @Post('supervisor/clock-in')
+  @RequireAnyPermissions('operations.manage', 'attendance.manage')
+  @ApiOperation({
+    summary: 'Supervisor self clock-in at an assigned site (geofenced)',
+    description:
+      'Records a supervisor visit for the signed-in staff user. One open visit per site; returns the existing row with duplicate=true if already clocked in.',
+  })
+  @ApiCreatedResponse({ type: SupervisorAttendanceResponseDto })
+  supervisorSelfClockIn(
+    @Body() dto: SupervisorSelfClockInDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.service.supervisorSelfClockIn(dto, user);
+  }
+
+  @Post('supervisor/clock-out')
+  @RequireAnyPermissions('operations.manage', 'attendance.manage')
+  @ApiOperation({
+    summary: 'Supervisor self clock-out at an assigned site (geofenced)',
+  })
+  @ApiOkResponse({ type: SupervisorAttendanceResponseDto })
+  supervisorSelfClockOut(
+    @Body() dto: SupervisorSelfClockOutDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.service.supervisorSelfClockOut(dto, user);
+  }
+
+  @Get('supervisor/me')
+  @RequireAnyPermissions('operations.manage', 'attendance.manage')
+  @ApiOperation({
+    summary:
+      'Sites assigned to the supervisor plus open visit state and today visit count',
+  })
+  @ApiOkResponse({ type: SupervisorMySitesResponseDto })
+  mySupervisorSites(@CurrentUser() user: AuthUser) {
+    return this.service.listMySupervisorSites(user);
+  }
+
+  @Get('supervisor-visits')
+  @RequireAnyPermissions('operations.manage', 'attendance.manage')
+  @ApiOperation({
+    summary: 'Supervisor site visit records (attendance board)',
+  })
+  @ApiQuery({ name: 'siteId', required: false })
+  @ApiOkResponse({ type: [SupervisorAttendanceResponseDto] })
+  supervisorVisits(
+    @CurrentUser() user: AuthUser,
+    @Query('siteId') siteId?: string,
+  ) {
+    return this.service.listSupervisorVisits(user, siteId);
   }
 
   /**

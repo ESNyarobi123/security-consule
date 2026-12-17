@@ -1,8 +1,10 @@
 'use client';
 
 import {
+  deletePettyCashVoucher,
   listBranchPettyCash,
   requestBranchPettyCash,
+  updatePettyCashVoucher,
   type PettyCashVoucher,
 } from '@pssms/api-client';
 import {
@@ -40,6 +42,14 @@ export default function BranchPettyCashPage() {
   const [category, setCategory] = useState<string>('TRANSPORT');
   const [branchId, setBranchId] = useState('');
   const [department, setDepartment] = useState('Operations');
+  const [editRow, setEditRow] = useState<PettyCashVoucher | null>(null);
+  const [editForm, setEditForm] = useState({
+    amount: '',
+    purpose: '',
+    category: 'TRANSPORT',
+    department: '',
+  });
+  const [savingEdit, setSavingEdit] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -63,6 +73,54 @@ export default function BranchPettyCashPage() {
   useEffect(() => {
     if (!branchId && branches[0]) setBranchId(branches[0].id);
   }, [branches, branchId]);
+
+  function openEdit(row: PettyCashVoucher) {
+    setEditRow(row);
+    setEditForm({
+      amount: String(row.amount),
+      purpose: row.purpose,
+      category: row.category,
+      department: row.department ?? '',
+    });
+  }
+
+  async function onSaveEdit(e: FormEvent) {
+    e.preventDefault();
+    if (!editRow) return;
+    setSavingEdit(true);
+    setError(null);
+    try {
+      await updatePettyCashVoucher(editRow.id, {
+        amount: Number(editForm.amount),
+        purpose: editForm.purpose.trim(),
+        category: editForm.category,
+        department: editForm.department.trim(),
+      });
+      setEditRow(null);
+      await load();
+    } catch (err) {
+      setError(formatApiError(err));
+    } finally {
+      setSavingEdit(false);
+    }
+  }
+
+  async function onDelete(row: PettyCashVoucher) {
+    if (
+      !window.confirm(
+        `Delete petty cash voucher ${row.voucherNumber}? Only pending or rejected vouchers can be deleted.`,
+      )
+    ) {
+      return;
+    }
+    setError(null);
+    try {
+      await deletePettyCashVoucher(row.id);
+      await load();
+    } catch (err) {
+      setError(formatApiError(err));
+    }
+  }
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -124,6 +182,33 @@ export default function BranchPettyCashPage() {
             key: 'createdAt',
             label: 'Requested',
             render: (r) => formatDate(String(r.createdAt)),
+          },
+          {
+            key: 'id',
+            label: 'Actions',
+            render: (r) =>
+              r.status === 'PENDING' || r.status === 'REJECTED' ? (
+                <div className="flex gap-2">
+                  {r.status === 'PENDING' ? (
+                    <button
+                      type="button"
+                      className="text-xs font-medium text-[#0067b8] hover:underline"
+                      onClick={() => openEdit(r)}
+                    >
+                      Edit
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    className="text-xs font-medium text-rose-600 hover:underline"
+                    onClick={() => void onDelete(r)}
+                  >
+                    Delete
+                  </button>
+                </div>
+              ) : (
+                <span className="text-xs text-[#a19f9d]">—</span>
+              ),
           },
         ]}
       />
@@ -201,6 +286,78 @@ export default function BranchPettyCashPage() {
               </button>
               <button type="submit" className={btnPrimary}>
                 Submit request
+              </button>
+            </div>
+          </form>
+        </Modal>
+      ) : null}
+      {editRow ? (
+        <Modal
+          title={`Edit petty cash ${editRow.voucherNumber}`}
+          onClose={() => setEditRow(null)}
+        >
+          <form className="space-y-3" onSubmit={(e) => void onSaveEdit(e)}>
+            <label className="block text-xs font-medium">
+              Amount (TZS)
+              <input
+                className={inputCls}
+                type="number"
+                min={1}
+                value={editForm.amount}
+                onChange={(e) =>
+                  setEditForm((f) => ({ ...f, amount: e.target.value }))
+                }
+                required
+              />
+            </label>
+            <label className="block text-xs font-medium">
+              Purpose
+              <input
+                className={inputCls}
+                value={editForm.purpose}
+                onChange={(e) =>
+                  setEditForm((f) => ({ ...f, purpose: e.target.value }))
+                }
+                minLength={3}
+                required
+              />
+            </label>
+            <label className="block text-xs font-medium">
+              Category
+              <select
+                className={inputCls}
+                value={editForm.category}
+                onChange={(e) =>
+                  setEditForm((f) => ({ ...f, category: e.target.value }))
+                }
+              >
+                {CATEGORIES.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block text-xs font-medium">
+              Department
+              <input
+                className={inputCls}
+                value={editForm.department}
+                onChange={(e) =>
+                  setEditForm((f) => ({ ...f, department: e.target.value }))
+                }
+              />
+            </label>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                className={btnSecondary}
+                onClick={() => setEditRow(null)}
+              >
+                Cancel
+              </button>
+              <button type="submit" className={btnPrimary} disabled={savingEdit}>
+                {savingEdit ? 'Saving…' : 'Save changes'}
               </button>
             </div>
           </form>

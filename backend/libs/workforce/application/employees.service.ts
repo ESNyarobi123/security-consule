@@ -159,12 +159,44 @@ export class EmployeesService {
       }
     }
 
+    if (dto.employeeNumber !== undefined) {
+      const number = dto.employeeNumber.trim();
+      if (number && number !== before.employeeNumber) {
+        const clash = await this.prisma.employee.findFirst({
+          where: {
+            organizationId: user.organizationId,
+            employeeNumber: number,
+            NOT: { id },
+          },
+        });
+        if (clash) throw new ConflictException('Employee number already exists');
+      }
+    }
+
+    if (dto.branchId !== undefined) {
+      const branch = await this.prisma.branch.findFirst({
+        where: { id: dto.branchId, organizationId: user.organizationId },
+        select: { id: true },
+      });
+      if (!branch) throw new NotFoundException('Branch not found');
+    }
+
     const employee = await this.prisma.employee.update({
       where: { id },
       data: {
+        ...(dto.employeeNumber !== undefined
+          ? { employeeNumber: dto.employeeNumber.trim() }
+          : {}),
+        ...(dto.fullName !== undefined
+          ? { fullName: dto.fullName.trim() }
+          : {}),
         ...(dto.email !== undefined ? { email: dto.email } : {}),
         ...(dto.phone !== undefined ? { phone: dto.phone } : {}),
         ...(dto.department !== undefined ? { department: dto.department } : {}),
+        ...(dto.branchId !== undefined ? { branchId: dto.branchId } : {}),
+        ...(dto.hireDate !== undefined
+          ? { hireDate: new Date(dto.hireDate) }
+          : {}),
         ...(dto.status !== undefined ? { status: dto.status } : {}),
         ...(dto.employmentType !== undefined
           ? { employmentType: dto.employmentType }
@@ -184,6 +216,66 @@ export class EmployeesService {
     });
 
     return this.toDto(employee);
+  }
+
+  async remove(
+    id: string,
+    user: AuthUser,
+  ): Promise<{ deleted: true; id: string }> {
+    const employee = await this.getById(id, user.organizationId);
+    if (employee.guardProfileId) {
+      throw new ConflictException({
+        error: 'EMPLOYEE_LINKED_TO_GUARD',
+        message:
+          'Employee is linked to a guard profile. Unlink the guard profile before deleting.',
+      });
+    }
+    const payslips = await this.prisma.payslipSnapshot.count({
+      where: { organizationId: user.organizationId, employeeId: id },
+    });
+    if (payslips > 0) {
+      throw new ConflictException({
+        error: 'EMPLOYEE_HAS_PAYSLIPS',
+        message: `Employee has ${payslips} payslip(s). Keep the record and set status TERMINATED instead.`,
+      });
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.leaveRequest.deleteMany({
+        where: { organizationId: user.organizationId, employeeId: id },
+      });
+      await tx.salaryAssignment.deleteMany({
+        where: { organizationId: user.organizationId, employeeId: id },
+      });
+      await tx.trainingRecord.deleteMany({
+        where: { organizationId: user.organizationId, employeeId: id },
+      });
+      await tx.disciplineCase.deleteMany({
+        where: { organizationId: user.organizationId, employeeId: id },
+      });
+      await tx.employeeMovement.deleteMany({
+        where: { organizationId: user.organizationId, employeeId: id },
+      });
+      await tx.loanInstallment.deleteMany({
+        where: { loan: { employeeId: id } },
+      });
+      await tx.employeeLoan.deleteMany({
+        where: { organizationId: user.organizationId, employeeId: id },
+      });
+      await tx.shiftAssignment.deleteMany({ where: { employeeId: id } });
+      await tx.employee.delete({ where: { id } });
+    });
+
+    await this.audit.record({
+      organizationId: user.organizationId,
+      actorId: user.id,
+      action: 'employee.deleted',
+      resourceType: 'Employee',
+      resourceId: id,
+      before: employee,
+    });
+
+    return { deleted: true, id };
   }
 
   async getById(id: string, organizationId: string) {
@@ -215,6 +307,7 @@ export class EmployeesService {
     email: string | null;
     phone: string | null;
     department: string | null;
+    branchId?: string | null;
     employmentType: EmploymentType;
     status: EmployeeStatus;
     hireDate: Date | null;
@@ -230,6 +323,7 @@ export class EmployeesService {
       email: e.email,
       phone: e.phone,
       department: e.department,
+      branchId: e.branchId ?? null,
       employmentType: e.employmentType,
       status: e.status,
       hireDate: e.hireDate,

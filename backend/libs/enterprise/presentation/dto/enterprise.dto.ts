@@ -43,12 +43,28 @@ export class UpdateBranchDto {
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
+  @MinLength(2)
+  code?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
   name?: string;
 
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
   region?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  phone?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  address?: string;
 
   @ApiPropertyOptional()
   @IsOptional()
@@ -85,7 +101,17 @@ export class UpdateDepartmentDto {
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
+  code?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
   name?: string;
+
+  @ApiPropertyOptional({ nullable: true })
+  @IsOptional()
+  @IsString()
+  branchId?: string | null;
 
   @ApiPropertyOptional()
   @IsOptional()
@@ -152,7 +178,20 @@ export class UpdateSiteDto {
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
+  code?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
   name?: string;
+
+  @ApiPropertyOptional({
+    description: 'Pass empty string or null to clear',
+    nullable: true,
+  })
+  @IsOptional()
+  @IsString()
+  customerId?: string | null;
 
   @ApiPropertyOptional({
     description: 'Pass empty string or null to clear',
@@ -212,6 +251,33 @@ export class OrganizationResponseDto {
   @ApiProperty() isActive!: boolean;
 }
 
+export class UpdateOrganizationDto {
+  @ApiPropertyOptional({ example: 'HIGHLINK Security Services Ltd' })
+  @IsOptional()
+  @IsString()
+  name?: string;
+
+  @ApiPropertyOptional({ example: '123-456-789' })
+  @IsOptional()
+  @IsString()
+  tin?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  phone?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  email?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  address?: string;
+}
+
 export class CreateGateDto {
   @ApiProperty()
   @IsString()
@@ -233,6 +299,12 @@ export class CreateGateDto {
 }
 
 export class UpdateGateDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MinLength(2)
+  code?: string;
+
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()

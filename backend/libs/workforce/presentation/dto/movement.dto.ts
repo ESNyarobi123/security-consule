@@ -44,6 +44,34 @@ export class CreateEmployeeMovementDto {
   reason!: string;
 }
 
+export class UpdateEmployeeMovementDto {
+  @ApiPropertyOptional({ enum: MovementType })
+  @IsOptional()
+  @IsEnum(MovementType)
+  type?: MovementType;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  fromDepartment?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  toDepartment?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsDateString()
+  effectiveDate?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MinLength(5)
+  reason?: string;
+}
+
 export class RejectEmployeeMovementDto {
   @ApiProperty()
   @IsString()

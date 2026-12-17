@@ -4,11 +4,13 @@ import {
   ALERTNESS_FREQUENCY_CHOICES,
   SHIFT_DURATION_PRESETS_H,
   createShift,
+  deleteShift,
   generateMonthRoster,
   listGuards,
   listShiftableStaff,
   listShifts,
   listSites,
+  updateShift,
   type Guard,
   type MonthRosterResult,
   type MonthRosterWindow,
@@ -47,6 +49,7 @@ export default function BranchShiftsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
+  const [editTarget, setEditTarget] = useState<Shift | null>(null);
   const [monthOpen, setMonthOpen] = useState(false);
 
   const refresh = useCallback(async () => {
@@ -76,6 +79,17 @@ export default function BranchShiftsPage() {
     const s = sites.find((x) => x.id === id);
     return s ? s.code : shortId(id);
   };
+
+  async function onDelete(row: Shift) {
+    if (!window.confirm(`Delete shift “${row.name}”?`)) return;
+    setError(null);
+    try {
+      await deleteShift(row.id);
+      await refresh();
+    } catch (err) {
+      setError(formatApiError(err));
+    }
+  }
 
   return (
     <BranchShell
@@ -176,6 +190,28 @@ export default function BranchShiftsPage() {
                   </span>
                 ),
               },
+              {
+                key: 'id',
+                label: 'Actions',
+                render: (r) => (
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      className="text-xs font-medium text-[#0067b8] hover:underline"
+                      onClick={() => setEditTarget(r)}
+                    >
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      className="text-xs font-medium text-rose-600 hover:underline"
+                      onClick={() => void onDelete(r)}
+                    >
+                      Delete
+                    </button>
+                  </div>
+                ),
+              },
             ]}
           />
         )}
@@ -188,6 +224,18 @@ export default function BranchShiftsPage() {
           onClose={() => setCreateOpen(false)}
           onCreated={async () => {
             setCreateOpen(false);
+            await refresh();
+          }}
+        />
+      ) : null}
+
+      {editTarget ? (
+        <EditShiftModal
+          shift={editTarget}
+          siteLabel={siteLabel(editTarget.siteId)}
+          onClose={() => setEditTarget(null)}
+          onSaved={async () => {
+            setEditTarget(null);
             await refresh();
           }}
         />
@@ -452,6 +500,144 @@ function CreateShiftModal({
           </button>
           <button type="submit" className={btnPrimary} disabled={saving}>
             {saving ? 'Saving…' : 'Create'}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function toLocalInput(iso: string) {
+  const d = new Date(iso);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function EditShiftModal({
+  shift,
+  siteLabel,
+  onClose,
+  onSaved,
+}: {
+  shift: Shift;
+  siteLabel: string;
+  onClose: () => void;
+  onSaved: () => Promise<void>;
+}) {
+  const [name, setName] = useState(shift.name);
+  const [startAt, setStartAt] = useState(toLocalInput(shift.startAt));
+  const [endAt, setEndAt] = useState(toLocalInput(shift.endAt));
+  const [status, setStatus] = useState(shift.status);
+  const [frequencyMinutes, setFrequencyMinutes] = useState<number>(
+    shift.alertnessFrequencyMinutes ?? 120,
+  );
+  const [instructions, setInstructions] = useState(shift.instructions ?? '');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    setError(null);
+    try {
+      await updateShift(shift.id, {
+        name: name.trim(),
+        startAt: new Date(startAt).toISOString(),
+        endAt: new Date(endAt).toISOString(),
+        status,
+        alertnessFrequencyMinutes: frequencyMinutes,
+        instructions,
+      });
+      await onSaved();
+    } catch (err) {
+      setError(formatApiError(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Modal title="Edit shift" description={`Site ${siteLabel}`} onClose={onClose}>
+      <form onSubmit={onSubmit} className="space-y-3">
+        {error ? (
+          <p className="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+            {error}
+          </p>
+        ) : null}
+        <label className="block text-xs font-medium text-[#605e5c]">
+          Name
+          <input
+            className={`${inputCls} mt-1`}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            required
+          />
+        </label>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="block text-xs font-medium text-[#605e5c]">
+            Start
+            <input
+              type="datetime-local"
+              className={`${inputCls} mt-1`}
+              value={startAt}
+              onChange={(e) => setStartAt(e.target.value)}
+              required
+            />
+          </label>
+          <label className="block text-xs font-medium text-[#605e5c]">
+            End
+            <input
+              type="datetime-local"
+              className={`${inputCls} mt-1`}
+              value={endAt}
+              onChange={(e) => setEndAt(e.target.value)}
+              required
+            />
+          </label>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="block text-xs font-medium text-[#605e5c]">
+            Status
+            <select
+              className={`${inputCls} mt-1`}
+              value={status}
+              onChange={(e) => setStatus(e.target.value)}
+            >
+              <option value="SCHEDULED">SCHEDULED</option>
+              <option value="ACTIVE">ACTIVE</option>
+              <option value="COMPLETED">COMPLETED</option>
+              <option value="CANCELLED">CANCELLED</option>
+            </select>
+          </label>
+          <label className="block text-xs font-medium text-[#605e5c]">
+            Alertness cadence
+            <select
+              className={`${inputCls} mt-1`}
+              value={frequencyMinutes}
+              onChange={(e) => setFrequencyMinutes(Number(e.target.value))}
+            >
+              {ALERTNESS_FREQUENCY_CHOICES.map((m) => (
+                <option key={m} value={m}>
+                  Every {m < 60 ? `${m} minutes` : `${m / 60} hour${m === 60 ? '' : 's'}`}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <label className="block text-xs font-medium text-[#605e5c]">
+          Instructions (optional)
+          <textarea
+            className={`${inputCls} mt-1 min-h-[64px]`}
+            value={instructions}
+            onChange={(e) => setInstructions(e.target.value)}
+          />
+        </label>
+        <div className="flex justify-end gap-2 pt-2">
+          <button type="button" className={btnSecondary} onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" className={btnPrimary} disabled={saving}>
+            {saving ? 'Saving…' : 'Save changes'}
           </button>
         </div>
       </form>

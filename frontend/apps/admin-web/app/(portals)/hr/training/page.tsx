@@ -2,6 +2,7 @@
 
 import {
   createTrainingRecord,
+  deleteTrainingRecord,
   listEmployees,
   listTrainingRecords,
   updateTrainingRecord,
@@ -29,6 +30,7 @@ export default function HrTrainingPage() {
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
+  const [editTarget, setEditTarget] = useState<TrainingRecord | null>(null);
   const [query, setQuery] = useState('');
 
   const refresh = useCallback(async () => {
@@ -84,6 +86,26 @@ export default function HrTrainingPage() {
     }
   };
 
+  const onDelete = async (r: TrainingRecord) => {
+    if (
+      !window.confirm(
+        `Delete training record “${r.title}” for ${employeeName.get(r.employeeId) ?? r.employeeId}?`,
+      )
+    ) {
+      return;
+    }
+    setBusyId(r.id);
+    setError(null);
+    try {
+      await deleteTrainingRecord(r.id);
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   return (
     <HrShell
       title="Training"
@@ -125,6 +147,8 @@ export default function HrTrainingPage() {
         busyId={busyId}
         onComplete={(id) => void setStatus(id, 'COMPLETED')}
         onCancel={(id) => void setStatus(id, 'CANCELLED')}
+        onEdit={setEditTarget}
+        onDelete={(r) => void onDelete(r)}
         toolbar={
           <label className="flex min-w-0 items-center gap-2 rounded-lg border border-[#e1dfdd] bg-white px-3 py-2 shadow-sm focus-within:border-[#0078d4] focus-within:ring-1 focus-within:ring-[#0078d4]">
             <Search className="h-4 w-4 shrink-0 text-[#8a8886]" />
@@ -159,7 +183,151 @@ export default function HrTrainingPage() {
           }}
         />
       ) : null}
+
+      {editTarget ? (
+        <EditTrainingModal
+          record={editTarget}
+          employeeLabel={
+            employeeName.get(editTarget.employeeId) ?? editTarget.employeeId
+          }
+          onClose={() => setEditTarget(null)}
+          onSaved={async () => {
+            setEditTarget(null);
+            await refresh();
+          }}
+        />
+      ) : null}
     </HrShell>
+  );
+}
+
+function EditTrainingModal({
+  record,
+  employeeLabel,
+  onClose,
+  onSaved,
+}: {
+  record: TrainingRecord;
+  employeeLabel: string;
+  onClose: () => void;
+  onSaved: () => Promise<void>;
+}) {
+  const [title, setTitle] = useState(record.title);
+  const [provider, setProvider] = useState(record.provider ?? '');
+  const [startDate, setStartDate] = useState(
+    record.startDate ? record.startDate.slice(0, 10) : '',
+  );
+  const [endDate, setEndDate] = useState(
+    record.endDate ? record.endDate.slice(0, 10) : '',
+  );
+  const [status, setStatus] = useState<TrainingStatus>(
+    (record.status as TrainingStatus) || 'PLANNED',
+  );
+  const [notes, setNotes] = useState(record.notes ?? '');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    setSubmitting(true);
+    setError(null);
+    try {
+      await updateTrainingRecord(record.id, {
+        title: title.trim(),
+        provider: provider.trim(),
+        ...(startDate ? { startDate } : {}),
+        ...(endDate ? { endDate } : {}),
+        status,
+        notes: notes.trim(),
+      });
+      await onSaved();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <Modal
+      title="Edit training record"
+      description={employeeLabel}
+      onClose={onClose}
+      size="lg"
+    >
+      <form onSubmit={onSubmit} className="space-y-3">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="block text-sm font-medium text-[#323130]">
+            Title
+            <input
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              className={inputCls}
+              required
+            />
+          </label>
+          <label className="block text-sm font-medium text-[#323130]">
+            Provider
+            <input
+              value={provider}
+              onChange={(e) => setProvider(e.target.value)}
+              className={inputCls}
+            />
+          </label>
+          <label className="block text-sm font-medium text-[#323130]">
+            Start date
+            <input
+              type="date"
+              value={startDate}
+              onChange={(e) => setStartDate(e.target.value)}
+              className={inputCls}
+            />
+          </label>
+          <label className="block text-sm font-medium text-[#323130]">
+            End date
+            <input
+              type="date"
+              value={endDate}
+              onChange={(e) => setEndDate(e.target.value)}
+              className={inputCls}
+            />
+          </label>
+          <label className="block text-sm font-medium text-[#323130]">
+            Status
+            <select
+              value={status}
+              onChange={(e) => setStatus(e.target.value as TrainingStatus)}
+              className={inputCls}
+            >
+              <option value="PLANNED">PLANNED</option>
+              <option value="COMPLETED">COMPLETED</option>
+              <option value="CANCELLED">CANCELLED</option>
+            </select>
+          </label>
+        </div>
+        <label className="block text-sm font-medium text-[#323130]">
+          Notes
+          <textarea
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            className={`${inputCls} min-h-[72px]`}
+          />
+        </label>
+        {error ? (
+          <p className="rounded-md bg-rose-50 px-3 py-2 text-sm text-rose-700">
+            {error}
+          </p>
+        ) : null}
+        <div className="flex justify-end gap-2 pt-1">
+          <button type="button" onClick={onClose} className={btnSecondary}>
+            Cancel
+          </button>
+          <button type="submit" className={btnPrimary} disabled={submitting}>
+            {submitting ? 'Saving…' : 'Save changes'}
+          </button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 

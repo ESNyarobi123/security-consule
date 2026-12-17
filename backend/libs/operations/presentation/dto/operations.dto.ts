@@ -4,6 +4,7 @@ import {
   ArrayMaxSize,
   IsArray,
   IsDateString,
+  IsEnum,
   IsIn,
   IsInt,
   IsNumber,
@@ -64,6 +65,26 @@ export class CreateShiftDto {
   @Min(-720)
   @Max(840)
   utcOffsetMinutes?: number;
+}
+
+export class UpdateShiftDto {
+  @ApiPropertyOptional() @IsOptional() @IsString() name?: string;
+  @ApiPropertyOptional() @IsOptional() @IsDateString() startAt?: string;
+  @ApiPropertyOptional() @IsOptional() @IsDateString() endAt?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() instructions?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() supervisorId?: string;
+  @ApiPropertyOptional({ enum: ShiftStatus })
+  @IsOptional()
+  @IsEnum(ShiftStatus)
+  status?: ShiftStatus;
+  @ApiPropertyOptional({
+    description: 'Alertness cadence for this shift, in minutes',
+    enum: ALERTNESS_FREQUENCY_CHOICES,
+  })
+  @IsOptional()
+  @IsInt()
+  @IsIn(ALERTNESS_FREQUENCY_CHOICES as unknown as number[])
+  alertnessFrequencyMinutes?: number;
 }
 
 /** One generated shift window in a month roster. */
@@ -173,6 +194,7 @@ export class ShiftResponseDto {
   @ApiProperty({ enum: ShiftStatus }) status!: ShiftStatus;
   @ApiPropertyOptional() durationHours?: number | null;
   @ApiPropertyOptional() alertnessFrequencyMinutes?: number | null;
+  @ApiPropertyOptional() instructions?: string | null;
   @ApiPropertyOptional({ type: [ShiftAssignmentDto] })
   assignments?: ShiftAssignmentDto[];
 }
@@ -349,6 +371,17 @@ export class CreateDeploymentDto {
   contractId!: string;
   @ApiProperty() @IsDateString() startDate!: string;
   @ApiPropertyOptional() @IsOptional() @IsDateString() endDate?: string;
+}
+
+export class UpdateDeploymentDto {
+  @ApiPropertyOptional() @IsOptional() @IsString() guardId?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() siteId?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() contractId?: string;
+  @ApiPropertyOptional() @IsOptional() @IsDateString() startDate?: string;
+  @ApiPropertyOptional({ nullable: true })
+  @IsOptional()
+  @IsDateString()
+  endDate?: string | null;
 }
 
 export class DeploymentResponseDto {

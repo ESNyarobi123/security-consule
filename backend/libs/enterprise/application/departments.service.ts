@@ -77,10 +77,33 @@ export class DepartmentsService {
         message: 'Department not found',
       });
     }
+    if (dto.code !== undefined) {
+      const code = dto.code.trim();
+      if (code !== existing.code) {
+        const clash = await this.prisma.department.findFirst({
+          where: { organizationId: user.organizationId, code, id: { not: id } },
+        });
+        if (clash) throw new ConflictException('Department code already exists');
+      }
+    }
+    if (dto.branchId) {
+      const branch = await this.prisma.branch.findFirst({
+        where: { id: dto.branchId, organizationId: user.organizationId },
+        select: { id: true },
+      });
+      if (!branch) {
+        throw new NotFoundException({
+          error: 'NOT_FOUND',
+          message: 'Branch not found',
+        });
+      }
+    }
     const dept = await this.prisma.department.update({
       where: { id },
       data: {
-        ...(dto.name !== undefined ? { name: dto.name } : {}),
+        ...(dto.code !== undefined ? { code: dto.code.trim() } : {}),
+        ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
+        ...(dto.branchId !== undefined ? { branchId: dto.branchId || null } : {}),
         ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
       },
     });
@@ -94,6 +117,28 @@ export class DepartmentsService {
       after: dept,
     });
     return this.toDto(dept);
+  }
+
+  async remove(id: string, user: AuthUser): Promise<{ deleted: true; id: string }> {
+    const existing = await this.prisma.department.findFirst({
+      where: { id, organizationId: user.organizationId },
+    });
+    if (!existing) {
+      throw new NotFoundException({
+        error: 'NOT_FOUND',
+        message: 'Department not found',
+      });
+    }
+    await this.prisma.department.delete({ where: { id } });
+    await this.audit.record({
+      organizationId: user.organizationId,
+      actorId: user.id,
+      action: 'department.deleted',
+      resourceType: 'Department',
+      resourceId: id,
+      before: existing,
+    });
+    return { deleted: true, id };
   }
 
   private toDto(d: {

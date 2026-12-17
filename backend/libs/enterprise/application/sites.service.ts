@@ -207,6 +207,44 @@ export class SitesService {
     assertSiteAccess(user, existing.id);
     assertBranchAccess(user, existing.branchId);
 
+    if (dto.code !== undefined) {
+      const code = dto.code.trim();
+      if (code.length < 2) {
+        throw new BadRequestException({
+          error: 'INVALID_SITE_CODE',
+          message: 'Site code must be at least 2 characters',
+        });
+      }
+      if (code !== existing.code) {
+        const clash = await this.prisma.site.findFirst({
+          where: {
+            organizationId: user.organizationId,
+            code,
+            id: { not: existing.id },
+          },
+          select: { id: true },
+        });
+        if (clash) {
+          throw new ConflictException({
+            error: 'SITE_CODE_IN_USE',
+            message: 'Site code already exists',
+          });
+        }
+      }
+    }
+
+    let customerId: string | null | undefined;
+    if (dto.customerId !== undefined) {
+      customerId = dto.customerId?.trim() || null;
+      if (customerId) {
+        const customer = await this.prisma.customer.findFirst({
+          where: { id: customerId, organizationId: user.organizationId },
+          select: { id: true },
+        });
+        if (!customer) throw new NotFoundException('Customer not found');
+      }
+    }
+
     const name =
       dto.name !== undefined
         ? dto.name.trim()
@@ -237,7 +275,9 @@ export class SitesService {
     const site = await this.prisma.site.update({
       where: { id: existing.id },
       data: {
+        ...(dto.code !== undefined ? { code: dto.code.trim() } : {}),
         ...(name !== undefined ? { name } : {}),
+        ...(customerId !== undefined ? { customerId } : {}),
         ...(address !== undefined ? { address } : {}),
         ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
         ...(pin ? { latitude: pin.latitude, longitude: pin.longitude } : {}),
@@ -258,6 +298,67 @@ export class SitesService {
     });
 
     return this.toDto(site);
+  }
+
+  async remove(
+    siteId: string,
+    user: AuthUser,
+  ): Promise<{ deleted: true; id: string }> {
+    const existing = await this.prisma.site.findFirst({
+      where: { id: siteId, organizationId: user.organizationId },
+    });
+    if (!existing) throw new NotFoundException('Site not found');
+    assertSiteAccess(user, existing.id);
+    assertBranchAccess(user, existing.branchId);
+
+    const [
+      deployments,
+      shifts,
+      attendances,
+      supervisorVisits,
+      contractSites,
+      occurrences,
+      incidents,
+    ] = await Promise.all([
+      this.prisma.guardDeployment.count({ where: { siteId } }),
+      this.prisma.shift.count({ where: { siteId } }),
+      this.prisma.guardAttendance.count({ where: { siteId } }),
+      this.prisma.supervisorAttendance.count({ where: { siteId } }),
+      this.prisma.contractSite.count({ where: { siteId } }),
+      this.prisma.occurrenceEntry.count({ where: { siteId } }),
+      this.prisma.incident.count({ where: { siteId } }),
+    ]);
+    if (
+      deployments +
+        shifts +
+        attendances +
+        supervisorVisits +
+        contractSites +
+        occurrences +
+        incidents >
+      0
+    ) {
+      throw new ConflictException({
+        error: 'SITE_IN_USE',
+        message: `Site has operational history (${deployments} deployment(s), ${shifts} shift(s), ${attendances} attendance(s), ${supervisorVisits} supervisor visit(s), ${contractSites} contract link(s), ${occurrences} OB entr(ies), ${incidents} incident(s)). Deactivate the site instead.`,
+      });
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.gate.deleteMany({ where: { siteId } });
+      await tx.site.delete({ where: { id: siteId } });
+    });
+
+    await this.audit.record({
+      organizationId: user.organizationId,
+      actorId: user.id,
+      action: 'site.deleted',
+      resourceType: 'Site',
+      resourceId: siteId,
+      before: existing,
+    });
+
+    return { deleted: true, id: siteId };
   }
 
   async list(

@@ -32,6 +32,7 @@ import {
   CreatePayrollCycleDto,
   MarkPayrollPaidDto,
   PayrollCycleResponseDto,
+  UpdatePayrollCycleDto,
   PayrollPortalReportDto,
   PayrollTenantPackDto,
   MyPayslipResponseDto,
@@ -189,6 +190,84 @@ export class PayrollService {
     });
 
     return this.toCycleDto(cycle);
+  }
+
+  async updateCycle(
+    id: string,
+    dto: UpdatePayrollCycleDto,
+    user: AuthUser,
+  ): Promise<PayrollCycleResponseDto> {
+    const cycle = await this.getCycleOrThrow(id, user.organizationId);
+    if (
+      IMMUTABLE_STATUSES.includes(cycle.status) ||
+      cycle.status === PayrollCycleStatus.PENDING_APPROVAL
+    ) {
+      throw new BadRequestException({
+        error: 'PAYROLL_NOT_EDITABLE',
+        message: `Cannot edit a ${cycle.status} payroll cycle`,
+      });
+    }
+    const payslips = await this.prisma.payslipSnapshot.count({
+      where: { cycleId: id },
+    });
+    if (payslips > 0) {
+      throw new BadRequestException({
+        error: 'PAYROLL_HAS_PAYSLIPS',
+        message:
+          'This cycle already has payslips. Delete or regenerate payslips before changing the period.',
+      });
+    }
+    const periodStart = dto.periodStart
+      ? new Date(dto.periodStart)
+      : cycle.periodStart;
+    const periodEnd = dto.periodEnd ? new Date(dto.periodEnd) : cycle.periodEnd;
+    if (periodEnd < periodStart) {
+      throw new BadRequestException('periodEnd must be on or after periodStart');
+    }
+    const updated = await this.prisma.payrollCycle.update({
+      where: { id },
+      data: {
+        ...(dto.periodStart !== undefined ? { periodStart } : {}),
+        ...(dto.periodEnd !== undefined ? { periodEnd } : {}),
+      },
+    });
+    await this.audit.record({
+      organizationId: user.organizationId,
+      actorId: user.id,
+      action: 'payroll.cycle.updated',
+      resourceType: 'PayrollCycle',
+      resourceId: id,
+      before: cycle,
+      after: updated,
+    });
+    return this.toCycleDto(updated);
+  }
+
+  async removeCycle(
+    id: string,
+    user: AuthUser,
+  ): Promise<{ deleted: true; id: string }> {
+    const cycle = await this.getCycleOrThrow(id, user.organizationId);
+    if (IMMUTABLE_STATUSES.includes(cycle.status)) {
+      throw new ForbiddenException({
+        error: 'PAYROLL_IMMUTABLE',
+        message: `Cannot delete an ${cycle.status} payroll cycle`,
+      });
+    }
+    await this.prisma.$transaction(async (tx) => {
+      await tx.payrollDueAlert.deleteMany({ where: { payrollCycleId: id } });
+      await tx.payslipSnapshot.deleteMany({ where: { cycleId: id } });
+      await tx.payrollCycle.delete({ where: { id } });
+    });
+    await this.audit.record({
+      organizationId: user.organizationId,
+      actorId: user.id,
+      action: 'payroll.cycle.deleted',
+      resourceType: 'PayrollCycle',
+      resourceId: id,
+      before: cycle,
+    });
+    return { deleted: true, id };
   }
 
   async generatePayslips(

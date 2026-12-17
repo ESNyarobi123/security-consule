@@ -4,10 +4,12 @@ import {
   approveLeaveRequest,
   createLeaveRequest,
   createLeaveType,
+  deleteLeaveRequest,
   listEmployees,
   listLeaveRequests,
   listLeaveTypes,
   rejectLeaveRequest,
+  updateLeaveRequest,
   type Employee,
   type LeaveRequest,
   type LeaveType,
@@ -38,6 +40,7 @@ export default function HrLeavePage() {
   const [typeOpen, setTypeOpen] = useState(false);
   const [applyOpen, setApplyOpen] = useState(false);
   const [rejectTarget, setRejectTarget] = useState<LeaveRequest | null>(null);
+  const [editTarget, setEditTarget] = useState<LeaveRequest | null>(null);
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<
     'all' | 'pending' | 'approved' | 'rejected'
@@ -100,6 +103,26 @@ export default function HrLeavePage() {
     setError(null);
     try {
       await approveLeaveRequest(id);
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const onDeleteRequest = async (r: LeaveRequest) => {
+    if (
+      !window.confirm(
+        `Delete leave request for ${employeeName.get(r.employeeId) ?? r.employeeId} (${formatDate(r.startDate)} → ${formatDate(r.endDate)})?`,
+      )
+    ) {
+      return;
+    }
+    setBusyId(r.id);
+    setError(null);
+    try {
+      await deleteLeaveRequest(r.id);
       await refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -200,6 +223,8 @@ export default function HrLeavePage() {
           busyId={busyId}
           onApprove={(id) => void onApprove(id)}
           onReject={setRejectTarget}
+          onEdit={setEditTarget}
+          onDelete={(r) => void onDeleteRequest(r)}
           canAct={(r) => {
             if (norm(r.status) !== 'pending') return false;
             const isOwn =
@@ -287,6 +312,18 @@ export default function HrLeavePage() {
           onClose={() => setApplyOpen(false)}
           onCreated={async () => {
             setApplyOpen(false);
+            await refresh();
+          }}
+        />
+      ) : null}
+
+      {editTarget ? (
+        <EditLeaveModal
+          request={editTarget}
+          types={types}
+          onClose={() => setEditTarget(null)}
+          onSaved={async () => {
+            setEditTarget(null);
             await refresh();
           }}
         />
@@ -544,6 +581,129 @@ function ApplyLeaveModal({
             }
           >
             {submitting ? 'Submitting…' : 'Submit'}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function EditLeaveModal({
+  request,
+  types,
+  onClose,
+  onSaved,
+}: {
+  request: LeaveRequest;
+  types: LeaveType[];
+  onClose: () => void;
+  onSaved: () => Promise<void>;
+}) {
+  const [leaveTypeId, setLeaveTypeId] = useState(request.leaveTypeId);
+  const [startDate, setStartDate] = useState(request.startDate.slice(0, 10));
+  const [endDate, setEndDate] = useState(request.endDate.slice(0, 10));
+  const [days, setDays] = useState(String(request.days));
+  const [reason, setReason] = useState(request.reason);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    setSubmitting(true);
+    setError(null);
+    try {
+      await updateLeaveRequest(request.id, {
+        leaveTypeId,
+        startDate,
+        endDate,
+        days: Number(days),
+        reason: reason.trim(),
+      });
+      await onSaved();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <Modal
+      title="Edit leave request"
+      description="Only pending leave requests can be edited."
+      onClose={onClose}
+      size="lg"
+    >
+      <form onSubmit={onSubmit} className="space-y-3">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="block text-sm font-medium text-[#323130]">
+            Leave type
+            <select
+              value={leaveTypeId}
+              onChange={(e) => setLeaveTypeId(e.target.value)}
+              className={inputCls}
+              required
+            >
+              {types.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name} ({t.code})
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="block text-sm font-medium text-[#323130]">
+            Days
+            <input
+              type="number"
+              min={1}
+              value={days}
+              onChange={(e) => setDays(e.target.value)}
+              className={inputCls}
+              required
+            />
+          </label>
+          <label className="block text-sm font-medium text-[#323130]">
+            Start date
+            <input
+              type="date"
+              value={startDate}
+              onChange={(e) => setStartDate(e.target.value)}
+              className={inputCls}
+              required
+            />
+          </label>
+          <label className="block text-sm font-medium text-[#323130]">
+            End date
+            <input
+              type="date"
+              value={endDate}
+              onChange={(e) => setEndDate(e.target.value)}
+              className={inputCls}
+              required
+            />
+          </label>
+        </div>
+        <label className="block text-sm font-medium text-[#323130]">
+          Reason
+          <textarea
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            className={`${inputCls} min-h-[72px]`}
+            required
+            minLength={3}
+          />
+        </label>
+        {error ? (
+          <p className="rounded-md bg-rose-50 px-3 py-2 text-sm text-rose-700">
+            {error}
+          </p>
+        ) : null}
+        <div className="flex justify-end gap-2 pt-1">
+          <button type="button" onClick={onClose} className={btnSecondary}>
+            Cancel
+          </button>
+          <button type="submit" className={btnPrimary} disabled={submitting}>
+            {submitting ? 'Saving…' : 'Save changes'}
           </button>
         </div>
       </form>

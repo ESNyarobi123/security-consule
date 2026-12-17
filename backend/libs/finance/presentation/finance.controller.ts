@@ -1,9 +1,11 @@
 import {
   Body,
   Controller,
+  Delete,
   ForbiddenException,
   Get,
   Param,
+  Patch,
   Post,
   Query,
   UseGuards,
@@ -45,6 +47,7 @@ import {
   RecordInvoicePaymentDto,
   RejectPettyCashVoucherDto,
   ReimbursePettyCashVoucherDto,
+  UpdatePettyCashVoucherDto,
   VoidInvoiceDto,
 } from './dto/finance.dto';
 
@@ -224,6 +227,24 @@ export class PettyCashController {
     @CurrentUser() user: AuthUser,
   ) {
     return this.service.createPettyCashVoucher(dto, user);
+  }
+
+  @Patch('vouchers/:id')
+  @ApiOperation({ summary: 'Edit a pending petty cash voucher' })
+  @ApiOkResponse({ type: PettyCashVoucherResponseDto })
+  updateVoucher(
+    @Param('id') id: string,
+    @Body() dto: UpdatePettyCashVoucherDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.service.updatePettyCashVoucher(id, dto, user);
+  }
+
+  @Delete('vouchers/:id')
+  @ApiOperation({ summary: 'Delete a pending or rejected petty cash voucher' })
+  @ApiOkResponse({ description: 'Deleted' })
+  removeVoucher(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.service.removePettyCashVoucher(id, user);
   }
 
   @Post('vouchers/:id/approve')

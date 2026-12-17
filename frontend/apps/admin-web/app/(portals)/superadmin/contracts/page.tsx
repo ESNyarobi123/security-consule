@@ -6,6 +6,7 @@ import {
   CONTRACT_KINDS,
   CONTRACT_SLA_LEVELS,
   createContract,
+  deleteContract,
   getContractCommercialAlerts,
   getDocumentDownloadUrl,
   listContracts,
@@ -15,6 +16,7 @@ import {
   rejectContract,
   scanExpiringContracts,
   submitContract,
+  updateContract,
   updateContractStatus,
   uploadDocument,
   type Contract,
@@ -191,6 +193,7 @@ export default function ContractsPage() {
   >('ALL');
 
   const [open, setOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<ContractForm>(emptyForm);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -265,7 +268,9 @@ export default function ContractsPage() {
   const customerSites = useMemo(
     () =>
       form.customerId
-        ? sites.filter((s) => s.customerId === form.customerId)
+        ? sites.filter(
+            (s) => s.customerId === form.customerId || !s.customerId,
+          )
         : [],
     [sites, form.customerId],
   );
@@ -279,6 +284,7 @@ export default function ContractsPage() {
           .slice(0, 1)
           .map((s) => s.id)
       : [];
+    setEditingId(null);
     setForm({
       customerId: firstCustomerId,
       contractNumber: `CTR-${n}`,
@@ -302,6 +308,55 @@ export default function ContractsPage() {
     });
     setError(null);
     setOpen(true);
+  }
+
+  function openEdit(c: Contract) {
+    setEditingId(c.id);
+    setForm({
+      customerId: c.customerId,
+      contractNumber: c.contractNumber,
+      title: c.title,
+      contractKind: c.contractKind ?? 'NEW',
+      serviceTypes:
+        c.serviceTypes && c.serviceTypes.length > 0
+          ? c.serviceTypes
+          : [c.serviceType],
+      currency: c.currency,
+      paymentTerms: c.paymentTerms ?? 'NET_30',
+      invoiceFrequency: c.invoiceFrequency ?? 'MONTHLY',
+      vatApplicable: c.vatApplicable ?? true,
+      startDate: c.startDate.slice(0, 10),
+      endDate: c.endDate.slice(0, 10),
+      renewalDate: c.renewalDate ? c.renewalDate.slice(0, 10) : '',
+      noticePeriodDays: String(c.noticePeriodDays ?? 30),
+      monthlyFee: String(Number(c.monthlyFee ?? 0)),
+      guardCount: c.guardCount != null ? String(c.guardCount) : '',
+      slaLevel: c.slaLevel ?? 'STANDARD',
+      slaTerms: c.slaTerms ?? '',
+      siteIds:
+        c.siteIds && c.siteIds.length > 0
+          ? c.siteIds
+          : (c.sites ?? []).map((s) => s.id),
+    });
+    setError(null);
+    setOpen(true);
+  }
+
+  async function onDelete(c: Contract) {
+    if (
+      !window.confirm(
+        `Delete contract ${c.contractNumber}? Only works when it has no deployments or invoices.`,
+      )
+    ) {
+      return;
+    }
+    setError(null);
+    try {
+      await deleteContract(c.id);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Delete failed');
+    }
   }
 
   function toggleServiceType(code: string) {
@@ -345,9 +400,7 @@ export default function ContractsPage() {
       const notice = form.noticePeriodDays.trim()
         ? Number(form.noticePeriodDays)
         : undefined;
-      await createContract({
-        customerId: form.customerId,
-        contractNumber: form.contractNumber,
+      const payload = {
         title: form.title,
         contractKind: form.contractKind as (typeof CONTRACT_KINDS)[number],
         serviceTypes: form.serviceTypes,
@@ -361,15 +414,28 @@ export default function ContractsPage() {
         monthlyFee: Number(form.monthlyFee),
         siteIds: form.siteIds,
         slaLevel: form.slaLevel as (typeof CONTRACT_SLA_LEVELS)[number],
-        ...(notice != null && !Number.isNaN(notice)
-          ? { noticePeriodDays: notice }
-          : {}),
-        ...(form.renewalDate.trim()
-          ? { renewalDate: form.renewalDate.trim() }
-          : {}),
-        ...(guard != null && !Number.isNaN(guard) ? { guardCount: guard } : {}),
+        ...(form.renewalDate.trim() ? { renewalDate: form.renewalDate.trim() } : {}),
         ...(form.slaTerms.trim() ? { slaTerms: form.slaTerms.trim() } : {}),
-      });
+      } as const;
+      if (editingId) {
+        await updateContract(editingId, {
+          ...payload,
+          ...(notice != null && !Number.isNaN(notice)
+            ? { noticePeriodDays: notice }
+            : {}),
+          ...(guard != null && !Number.isNaN(guard) ? { guardCount: guard } : {}),
+        });
+      } else {
+        await createContract({
+          customerId: form.customerId,
+          contractNumber: form.contractNumber,
+          ...payload,
+          ...(notice != null && !Number.isNaN(notice)
+            ? { noticePeriodDays: notice }
+            : {}),
+          ...(guard != null && !Number.isNaN(guard) ? { guardCount: guard } : {}),
+        });
+      }
       setOpen(false);
       await load();
     } catch (err) {
@@ -810,6 +876,22 @@ export default function ContractsPage() {
                       <Paperclip className="h-3.5 w-3.5" />
                       Docs
                     </button>
+                    {r.status !== 'TERMINATED' && r.status !== 'CANCELLED' ? (
+                      <button
+                        type="button"
+                        onClick={() => openEdit(r)}
+                        className="text-xs font-medium text-[#0067b8] hover:underline"
+                      >
+                        Edit
+                      </button>
+                    ) : null}
+                    <button
+                      type="button"
+                      onClick={() => void onDelete(r)}
+                      className="text-xs font-medium text-rose-600 hover:underline"
+                    >
+                      Delete
+                    </button>
                     {r.status === 'DRAFT' ? (
                       <button
                         type="button"
@@ -884,9 +966,16 @@ export default function ContractsPage() {
 
       {open ? (
         <Modal
-          title="New contract"
-          description="Commercial agreement — identity, services, fees, and SLA (attach signed PDFs after create)"
-          onClose={() => setOpen(false)}
+          title={editingId ? 'Edit contract' : 'New contract'}
+          description={
+            editingId
+              ? 'Update terms, fees and covered sites. Sites not yet linked to this customer are linked automatically.'
+              : 'Commercial agreement — identity, services, fees, and SLA (attach signed PDFs after create)'
+          }
+          onClose={() => {
+            setEditingId(null);
+            setOpen(false);
+          }}
           size="lg"
         >
           <form
@@ -902,6 +991,7 @@ export default function ContractsPage() {
                   Customer
                   <select
                     value={form.customerId}
+                    disabled={editingId != null}
                     onChange={(e) => {
                       const customerId = e.target.value;
                       setForm((f) => ({
@@ -910,7 +1000,8 @@ export default function ContractsPage() {
                         siteIds: f.siteIds.filter((id) =>
                           sites.some(
                             (s) =>
-                              s.id === id && s.customerId === customerId,
+                              s.id === id &&
+                              (!s.customerId || s.customerId === customerId),
                           ),
                         ),
                       }));
@@ -1049,6 +1140,11 @@ export default function ContractsPage() {
                               {s.code}
                             </span>
                             <span className="text-[#605e5c]"> — {s.name}</span>
+                            {!s.customerId ? (
+                              <span className="ml-1 text-[10px] font-medium text-amber-700">
+                                (unlinked — will link to this customer)
+                              </span>
+                            ) : null}
                           </span>
                         </label>
                       );
@@ -1263,7 +1359,10 @@ export default function ContractsPage() {
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
-                onClick={() => setOpen(false)}
+                onClick={() => {
+                  setEditingId(null);
+                  setOpen(false);
+                }}
                 className={btnSecondary}
               >
                 Cancel
@@ -1275,7 +1374,13 @@ export default function ContractsPage() {
                 }
                 className={btnPrimary}
               >
-                {saving ? 'Creating…' : 'Create contract'}
+                {saving
+                  ? editingId
+                    ? 'Saving…'
+                    : 'Creating…'
+                  : editingId
+                    ? 'Save changes'
+                    : 'Create contract'}
               </button>
             </div>
           </form>

@@ -21,6 +21,7 @@ import {
   IncidentCategoryOptionDto,
   IncidentOfficerOptionDto,
   IncidentResponseDto,
+  UpdateIncidentDto,
   UpdateIncidentStatusDto,
 } from '../presentation/dto/incident.dto';
 
@@ -401,6 +402,103 @@ export class IncidentsService {
       updated.closedBy,
     ]);
     return this.toDto(updated, site ?? undefined, user, names);
+  }
+
+  async update(
+    id: string,
+    dto: UpdateIncidentDto,
+    user: AuthUser,
+  ): Promise<IncidentResponseDto> {
+    const existing = await this.prisma.incident.findFirst({
+      where: { id, organizationId: user.organizationId },
+    });
+    if (!existing) throw new NotFoundException('Incident not found');
+    assertSiteAccess(user, existing.siteId);
+    if (existing.status === IncidentStatus.CLOSED) {
+      throw new BadRequestException({
+        error: 'INCIDENT_CLOSED_IMMUTABLE',
+        message: 'Closed incident records cannot be edited',
+      });
+    }
+    const nextSiteId = dto.siteId ?? existing.siteId;
+    if (dto.siteId && dto.siteId !== existing.siteId) {
+      const site = await this.prisma.site.findFirst({
+        where: { id: dto.siteId, organizationId: user.organizationId },
+        select: { id: true },
+      });
+      if (!site) throw new NotFoundException('Site not found');
+      assertSiteAccess(user, dto.siteId);
+    }
+    await this.assertResponsibleOfficer(user.organizationId, dto.assignedTo);
+
+    const updated = await this.prisma.incident.update({
+      where: { id },
+      data: {
+        siteId: nextSiteId,
+        ...(dto.category !== undefined ? { category: dto.category } : {}),
+        ...(dto.title !== undefined ? { title: dto.title.trim() } : {}),
+        ...(dto.description !== undefined
+          ? { description: dto.description.trim() }
+          : {}),
+        ...(dto.severity !== undefined ? { severity: dto.severity } : {}),
+        ...(dto.locationDescription !== undefined
+          ? { locationDescription: dto.locationDescription.trim() || null }
+          : {}),
+        ...(dto.assignedTo !== undefined ? { assignedTo: dto.assignedTo } : {}),
+        ...(dto.occurredAt !== undefined
+          ? { occurredAt: new Date(dto.occurredAt) }
+          : {}),
+        ...(dto.actionTaken !== undefined
+          ? { actionTaken: dto.actionTaken.trim() || null }
+          : {}),
+        ...(dto.resolution !== undefined
+          ? { resolution: dto.resolution.trim() || null }
+          : {}),
+      },
+    });
+
+    await this.audit.record({
+      organizationId: user.organizationId,
+      actorId: user.id,
+      action: 'incident.updated',
+      resourceType: 'Incident',
+      resourceId: id,
+      before: existing,
+      after: updated,
+    });
+
+    const site = await this.prisma.site.findFirst({
+      where: { id: updated.siteId, organizationId: user.organizationId },
+      select: { code: true, name: true },
+    });
+    const names = await this.userNames(user.organizationId, [
+      updated.reporterId,
+      updated.assignedTo,
+      updated.resolvedBy,
+      updated.closedBy,
+    ]);
+    return this.toDto(updated, site ?? undefined, user, names);
+  }
+
+  async remove(
+    id: string,
+    user: AuthUser,
+  ): Promise<{ deleted: true; id: string }> {
+    const existing = await this.prisma.incident.findFirst({
+      where: { id, organizationId: user.organizationId },
+    });
+    if (!existing) throw new NotFoundException('Incident not found');
+    assertSiteAccess(user, existing.siteId);
+    await this.prisma.incident.delete({ where: { id } });
+    await this.audit.record({
+      organizationId: user.organizationId,
+      actorId: user.id,
+      action: 'incident.deleted',
+      resourceType: 'Incident',
+      resourceId: id,
+      before: existing,
+    });
+    return { deleted: true, id };
   }
 
   async list(

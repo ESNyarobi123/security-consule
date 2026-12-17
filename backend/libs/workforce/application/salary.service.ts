@@ -6,6 +6,7 @@ import { EmployeesService } from './employees.service';
 import {
   CreateSalaryAssignmentDto,
   SalaryAssignmentResponseDto,
+  UpdateSalaryAssignmentDto,
 } from '../presentation/dto/salary.dto';
 
 @Injectable()
@@ -62,8 +63,72 @@ export class SalaryService {
     return this.toDto(assignment);
   }
 
-  async getActiveForEmployee(employeeId: string, organizationId: string, asOf: Date) {
-    return this.prisma.salaryAssignment.findFirst({
+  async update(
+    id: string,
+    dto: UpdateSalaryAssignmentDto,
+    user: AuthUser,
+  ): Promise<SalaryAssignmentResponseDto> {
+    const existing = await this.prisma.salaryAssignment.findFirst({
+      where: { id, organizationId: user.organizationId },
+    });
+    if (!existing) throw new NotFoundException('Salary assignment not found');
+
+    const row = await this.prisma.salaryAssignment.update({
+      where: { id },
+      data: {
+        ...(dto.basicSalary !== undefined
+          ? { basicSalary: new Prisma.Decimal(dto.basicSalary) }
+          : {}),
+        ...(dto.currency !== undefined ? { currency: dto.currency } : {}),
+        ...(dto.hourlyRate !== undefined
+          ? {
+              hourlyRate:
+                dto.hourlyRate === null
+                  ? null
+                  : new Prisma.Decimal(dto.hourlyRate),
+            }
+          : {}),
+        ...(dto.allowances !== undefined ? { allowances: dto.allowances } : {}),
+        ...(dto.effectiveFrom !== undefined
+          ? { effectiveFrom: new Date(dto.effectiveFrom) }
+          : {}),
+      },
+    });
+
+    await this.audit.record({
+      organizationId: user.organizationId,
+      actorId: user.id,
+      action: 'salary.updated',
+      resourceType: 'SalaryAssignment',
+      resourceId: id,
+      before: existing,
+      after: row,
+    });
+
+    return this.toDto(row);
+  }
+
+  async remove(
+    id: string,
+    user: AuthUser,
+  ): Promise<{ deleted: true; id: string }> {
+    const existing = await this.prisma.salaryAssignment.findFirst({
+      where: { id, organizationId: user.organizationId },
+    });
+    if (!existing) throw new NotFoundException('Salary assignment not found');
+    await this.prisma.salaryAssignment.delete({ where: { id } });
+    await this.audit.record({
+      organizationId: user.organizationId,
+      actorId: user.id,
+      action: 'salary.deleted',
+      resourceType: 'SalaryAssignment',
+      resourceId: id,
+      before: existing,
+    });
+    return { deleted: true, id };
+  }
+
+  async getActiveForEmployee(employeeId: string, organizationId: string, asOf: Date) {    return this.prisma.salaryAssignment.findFirst({
       where: {
         employeeId,
         organizationId,

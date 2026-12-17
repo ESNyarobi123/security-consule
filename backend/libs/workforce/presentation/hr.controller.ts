@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   Patch,
@@ -43,10 +44,12 @@ import {
   LeaveRequestResponseDto,
   LeaveTypeResponseDto,
   RejectLeaveRequestDto,
+  UpdateLeaveRequestDto,
 } from './dto/leave.dto';
 import {
   CreateSalaryAssignmentDto,
   SalaryAssignmentResponseDto,
+  UpdateSalaryAssignmentDto,
 } from './dto/salary.dto';
 import {
   CreateTrainingRecordDto,
@@ -62,6 +65,7 @@ import {
   CreateEmployeeMovementDto,
   EmployeeMovementResponseDto,
   RejectEmployeeMovementDto,
+  UpdateEmployeeMovementDto,
 } from './dto/movement.dto';
 
 @ApiTags('HR — Employees')
@@ -139,6 +143,16 @@ export class EmployeesController {
   ) {
     return this.service.update(id, dto, user);
   }
+
+  @Delete(':id')
+  @RequirePermissions('hr.manage')
+  @ApiOperation({
+    summary: 'Delete employee (cascades HR records; blocks if guard-linked or has payslips)',
+  })
+  @ApiOkResponse({ description: 'Deleted' })
+  remove(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.service.remove(id, user);
+  }
 }
 
 @ApiTags('HR — Leave')
@@ -196,6 +210,26 @@ export class LeaveController {
     return this.service.rejectLeave(id, dto, user);
   }
 
+  @Patch('requests/:id')
+  @RequirePermissions('hr.manage')
+  @ApiOperation({ summary: 'Edit a pending leave request' })
+  @ApiOkResponse({ type: LeaveRequestResponseDto })
+  updateRequest(
+    @Param('id') id: string,
+    @Body() dto: UpdateLeaveRequestDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.service.updateLeaveRequest(id, dto, user);
+  }
+
+  @Delete('requests/:id')
+  @RequirePermissions('hr.manage')
+  @ApiOperation({ summary: 'Delete a leave request' })
+  @ApiOkResponse({ description: 'Deleted' })
+  removeRequest(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.service.removeLeaveRequest(id, user);
+  }
+
   @Get('requests')
   @RequirePermissions('hr.manage')
   @ApiOperation({ summary: 'List leave requests' })
@@ -225,6 +259,24 @@ export class SalaryController {
     @CurrentUser() user: AuthUser,
   ) {
     return this.service.assign(dto, user);
+  }
+
+  @Patch('assignments/:id')
+  @ApiOperation({ summary: 'Update salary assignment' })
+  @ApiOkResponse({ type: SalaryAssignmentResponseDto })
+  updateAssignment(
+    @Param('id') id: string,
+    @Body() dto: UpdateSalaryAssignmentDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.service.update(id, dto, user);
+  }
+
+  @Delete('assignments/:id')
+  @ApiOperation({ summary: 'Delete salary assignment' })
+  @ApiOkResponse({ description: 'Deleted' })
+  removeAssignment(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.service.remove(id, user);
   }
 
   @Get('assignments')
@@ -268,6 +320,13 @@ export class TrainingController {
     return this.service.update(id, dto, user);
   }
 
+  @Delete('records/:id')
+  @ApiOperation({ summary: 'Delete training record' })
+  @ApiOkResponse({ description: 'Deleted' })
+  removeRecord(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.service.remove(id, user);
+  }
+
   @Get('records')
   @ApiOperation({ summary: 'List training records' })
   @ApiQuery({ name: 'employeeId', required: false })
@@ -307,6 +366,13 @@ export class DisciplineController {
     @CurrentUser() user: AuthUser,
   ) {
     return this.service.update(id, dto, user);
+  }
+
+  @Delete('cases/:id')
+  @ApiOperation({ summary: 'Delete discipline case' })
+  @ApiOkResponse({ description: 'Deleted' })
+  removeCase(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.service.remove(id, user);
   }
 
   @Get('cases')
@@ -357,6 +423,24 @@ export class MovementsController {
     @CurrentUser() user: AuthUser,
   ) {
     return this.service.reject(id, dto, user);
+  }
+
+  @Patch(':id')
+  @ApiOperation({ summary: 'Edit a pending movement' })
+  @ApiOkResponse({ type: EmployeeMovementResponseDto })
+  update(
+    @Param('id') id: string,
+    @Body() dto: UpdateEmployeeMovementDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.service.update(id, dto, user);
+  }
+
+  @Delete(':id')
+  @ApiOperation({ summary: 'Delete movement request' })
+  @ApiOkResponse({ description: 'Deleted' })
+  remove(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.service.remove(id, user);
   }
 
   @Get()

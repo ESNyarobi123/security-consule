@@ -2,6 +2,7 @@
 
 import {
   createGate,
+  deleteGate,
   listGates,
   listSites,
   updateGate,
@@ -133,6 +134,26 @@ export default function BranchAccessPointsPage() {
     setError(null);
     try {
       await updateGate(gate.id, { isActive: !gate.isActive });
+      await refresh();
+    } catch (err) {
+      setError(formatApiError(err));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function onDelete(gate: SiteGate) {
+    if (
+      !window.confirm(
+        `Delete access point ${gate.code} — ${gate.name}? This cannot be undone.`,
+      )
+    ) {
+      return;
+    }
+    setBusyId(gate.id);
+    setError(null);
+    try {
+      await deleteGate(gate.id);
       await refresh();
     } catch (err) {
       setError(formatApiError(err));
@@ -387,6 +408,14 @@ export default function BranchAccessPointsPage() {
                     <ShieldOff className="h-3 w-3" />
                     {g.isActive ? 'Deactivate' : 'Reactivate'}
                   </button>
+                  <button
+                    type="button"
+                    className={`${btnSecondary} !px-2 !py-1 text-[11px] !text-rose-700`}
+                    disabled={busyId === g.id}
+                    onClick={() => void onDelete(g)}
+                  >
+                    Delete
+                  </button>
                 </div>
               </li>
             ))}
@@ -544,6 +573,7 @@ function EditGateModal({
   onClose: () => void;
   onSaved: () => Promise<void>;
 }) {
+  const [code, setCode] = useState(gate.code);
   const [name, setName] = useState(gate.name);
   const [gateType, setGateType] = useState<GateType>(
     (GATE_TYPE_OPTIONS.some((o) => o.id === gate.gateType)
@@ -559,6 +589,7 @@ function EditGateModal({
     setError(null);
     try {
       await updateGate(gate.id, {
+        code: code.trim(),
         name: name.trim(),
         gateType,
       });
@@ -573,7 +604,7 @@ function EditGateModal({
   return (
     <Modal
       title="Edit access point"
-      description={`${gate.code} · ${gate.siteCode ?? 'site'} (code is immutable)`}
+      description={`${gate.code} · ${gate.siteCode ?? 'site'}`}
       onClose={onClose}
     >
       <form className="space-y-3" onSubmit={onSubmit}>
@@ -582,6 +613,15 @@ function EditGateModal({
             {error}
           </p>
         ) : null}
+        <label className="block text-xs font-medium text-[#323130]">
+          Code
+          <input
+            className={`${inputCls} mt-1`}
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            required
+          />
+        </label>
         <label className="block text-xs font-medium text-[#323130]">
           Name
           <input

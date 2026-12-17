@@ -1,4 +1,13 @@
-import { Body, Controller, Get, Param, Post, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  Patch,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
 import {
   ApiBearerAuth,
   ApiCreatedResponse,
@@ -16,6 +25,7 @@ import { DeploymentsService } from '../application/deployments.service';
 import {
   CreateDeploymentDto,
   DeploymentResponseDto,
+  UpdateDeploymentDto,
 } from './dto/operations.dto';
 
 @ApiTags('Operations')
@@ -38,6 +48,24 @@ export class DeploymentsController {
   @ApiOkResponse({ type: [DeploymentResponseDto] })
   list(@CurrentUser() user: AuthUser) {
     return this.service.list(user.organizationId, user);
+  }
+
+  @Patch(':id')
+  @ApiOperation({ summary: 'Edit a deployment (guard, site, contract, dates)' })
+  @ApiOkResponse({ type: DeploymentResponseDto })
+  update(
+    @Param('id') id: string,
+    @Body() dto: UpdateDeploymentDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.service.update(id, dto, user);
+  }
+
+  @Delete(':id')
+  @ApiOperation({ summary: 'Delete a deployment record' })
+  @ApiOkResponse({ description: 'Deleted' })
+  remove(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.service.remove(id, user);
   }
 
   @Post(':id/end')

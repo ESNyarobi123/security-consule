@@ -2,6 +2,7 @@
 
 import {
   createEmployee,
+  deleteEmployee,
   listEmployees,
   listOrgUsers,
   updateEmployee,
@@ -408,6 +409,8 @@ function EditEmployeeModal({
   onClose: () => void;
   onSaved: () => Promise<void>;
 }) {
+  const [fullName, setFullName] = useState(employee.fullName);
+  const [employeeNumber, setEmployeeNumber] = useState(employee.employeeNumber);
   const [email, setEmail] = useState(employee.email ?? '');
   const [phone, setPhone] = useState(employee.phone ?? '');
   const [department, setDepartment] = useState(employee.department ?? '');
@@ -434,6 +437,8 @@ function EditEmployeeModal({
     setError(null);
     try {
       await updateEmployee(employee.id, {
+        fullName: fullName.trim(),
+        employeeNumber: employeeNumber.trim(),
         email: email.trim() || undefined,
         phone: phone.trim() || undefined,
         department: department.trim() || undefined,
@@ -449,6 +454,26 @@ function EditEmployeeModal({
     }
   }
 
+  async function onDelete() {
+    if (
+      !window.confirm(
+        `Delete employee ${employee.fullName} (${employee.employeeNumber})? This cannot be undone.`,
+      )
+    ) {
+      return;
+    }
+    setSubmitting(true);
+    setError(null);
+    try {
+      await deleteEmployee(employee.id);
+      await onSaved();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   return (
     <Modal
       title={employee.fullName}
@@ -456,6 +481,24 @@ function EditEmployeeModal({
       onClose={onClose}
     >
       <form onSubmit={onSubmit} className="space-y-3">
+        <label className="block text-sm font-medium text-[#323130]">
+          Full name
+          <input
+            value={fullName}
+            onChange={(e) => setFullName(e.target.value)}
+            className={inputCls}
+            required
+          />
+        </label>
+        <label className="block text-sm font-medium text-[#323130]">
+          Employee number
+          <input
+            value={employeeNumber}
+            onChange={(e) => setEmployeeNumber(e.target.value)}
+            className={inputCls}
+            required
+          />
+        </label>
         <label className="block text-sm font-medium text-[#323130]">
           Email
           <input
@@ -539,6 +582,14 @@ function EditEmployeeModal({
           </p>
         ) : null}
         <div className="flex justify-end gap-2 pt-1">
+          <button
+            type="button"
+            onClick={() => void onDelete()}
+            disabled={submitting}
+            className={`${btnSecondary} mr-auto !text-rose-700`}
+          >
+            Delete employee
+          </button>
           <button type="button" onClick={onClose} className={btnSecondary}>
             Cancel
           </button>

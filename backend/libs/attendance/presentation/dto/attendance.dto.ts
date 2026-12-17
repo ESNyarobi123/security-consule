@@ -92,6 +92,91 @@ export class SupervisorClockInDto {
   frequencyMinutes?: number;
 }
 
+export class SupervisorSelfClockInDto {
+  @ApiProperty() @IsString() siteId!: string;
+
+  @ApiPropertyOptional({ type: GpsDto })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => GpsDto)
+  gps?: GpsDto;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  remarks?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  clientEventId?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsDateString()
+  deviceTime?: string;
+}
+
+export class SupervisorSelfClockOutDto {
+  @ApiProperty() @IsString() siteId!: string;
+
+  @ApiPropertyOptional({ type: GpsDto })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => GpsDto)
+  gps?: GpsDto;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  remarks?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  clientEventId?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsDateString()
+  deviceTime?: string;
+}
+
+export class SupervisorAttendanceResponseDto {
+  @ApiProperty() id!: string;
+  @ApiProperty() userId!: string;
+  @ApiPropertyOptional() employeeId?: string | null;
+  @ApiPropertyOptional() fullName?: string | null;
+  @ApiProperty() siteId!: string;
+  @ApiPropertyOptional() siteCode?: string | null;
+  @ApiPropertyOptional() siteName?: string | null;
+  @ApiProperty() clockInAt!: Date;
+  @ApiPropertyOptional() clockOutAt?: Date | null;
+  @ApiPropertyOptional() clockInGeofence?: string | null;
+  @ApiPropertyOptional() clockInDistanceM?: number | null;
+  @ApiPropertyOptional() clockOutGeofence?: string | null;
+  @ApiPropertyOptional() clockOutDistanceM?: number | null;
+  @ApiPropertyOptional() remarks?: string | null;
+  @ApiPropertyOptional() duplicate?: boolean;
+}
+
+export class SupervisorDutySiteDto {
+  @ApiProperty() id!: string;
+  @ApiProperty() code!: string;
+  @ApiProperty() name!: string;
+  @ApiPropertyOptional() latitude?: number | null;
+  @ApiPropertyOptional() longitude?: number | null;
+  @ApiProperty() geofenceRadiusM!: number;
+  @ApiPropertyOptional() openAttendanceId?: string | null;
+  @ApiPropertyOptional() clockInAt?: Date | null;
+  @ApiProperty() todayVisits!: number;
+}
+
+export class SupervisorMySitesResponseDto {
+  @ApiProperty({ type: [SupervisorDutySiteDto] })
+  sites!: SupervisorDutySiteDto[];
+}
+
 export class ClockOutDto {
   @ApiProperty() @IsString() attendanceId!: string;
   @ApiProperty({ enum: AttendanceMethod })

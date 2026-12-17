@@ -95,6 +95,25 @@ export class CreateOccurrenceDto {
   gps?: OccurrenceGpsDto;
 }
 
+export class UpdateOccurrenceDto {
+  @ApiPropertyOptional({ enum: EOB_CATEGORIES })
+  @IsOptional()
+  @IsString()
+  @IsIn([...EOB_CATEGORIES], { message: 'INVALID_EOB_CATEGORY' })
+  category?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MinLength(10)
+  description?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsDateString()
+  recordedAt?: string;
+}
+
 export class CorrectOccurrenceDto {
   @ApiProperty({ description: 'Why this correction is needed (required)' })
   @IsString()

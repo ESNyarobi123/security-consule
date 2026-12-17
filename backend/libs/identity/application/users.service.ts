@@ -25,6 +25,7 @@ import {
   IamChangeRequestResponseDto,
   LoginHistoryResponseDto,
   PasswordPolicyDto,
+  UpdateUserDto,
   UserAccessResponseDto,
   UserResponseDto,
 } from '../presentation/dto/user.dto';
@@ -155,6 +156,137 @@ export class UsersService {
       orderBy: { createdAt: 'desc' },
     });
     return users.map((u) => this.toDto(u));
+  }
+
+  async update(
+    userId: string,
+    dto: UpdateUserDto,
+    actor: AuthUser,
+  ): Promise<UserResponseDto> {
+    const target = await this.requireOrgUser(userId, actor);
+    assertActorMayManagePrivilegedUser(
+      actor,
+      target.roles.map((r) => r.role.code),
+      'edit',
+    );
+
+    const email =
+      dto.email !== undefined ? dto.email.trim().toLowerCase() : undefined;
+    if (email && email !== target.email) {
+      const clash = await this.prisma.user.findUnique({ where: { email } });
+      if (clash && clash.id !== userId) {
+        throw new ConflictException({
+          error: 'CONFLICT',
+          message: 'Email already registered',
+        });
+      }
+    }
+
+    const fullName =
+      dto.fullName !== undefined ? dto.fullName.trim() : undefined;
+    if (fullName !== undefined && fullName.length === 0) {
+      throw new BadRequestException({
+        error: 'FULL_NAME_REQUIRED',
+        message: 'Full name cannot be empty',
+      });
+    }
+
+    const updated = await this.prisma.user.update({
+      where: { id: userId },
+      data: {
+        ...(fullName !== undefined ? { fullName } : {}),
+        ...(email !== undefined ? { email } : {}),
+        ...(dto.phone !== undefined
+          ? { phone: dto.phone.trim() || null }
+          : {}),
+      },
+      include: { roles: { include: { role: true } } },
+    });
+
+    await this.audit.record({
+      organizationId: actor.organizationId,
+      actorId: actor.id,
+      action: 'IDENTITY_USER_UPDATED',
+      resourceType: 'User',
+      resourceId: userId,
+      before: {
+        email: target.email,
+        fullName: target.fullName,
+        phone: target.phone,
+      },
+      after: {
+        email: updated.email,
+        fullName: updated.fullName,
+        phone: updated.phone,
+      },
+    });
+
+    return this.toDto(updated);
+  }
+
+  async remove(userId: string, actor: AuthUser): Promise<{ deleted: true; id: string }> {
+    if (userId === actor.id) {
+      throw new ForbiddenException({
+        error: 'CANNOT_DELETE_SELF',
+        message: 'You cannot delete your own account',
+      });
+    }
+    const target = await this.requireOrgUser(userId, actor);
+    const roleCodes = target.roles.map((r) => r.role.code);
+    assertActorMayManagePrivilegedUser(actor, roleCodes, 'delete');
+
+    if (roleCodes.includes('SUPER_ADMIN')) {
+      const otherAdmins = await this.prisma.userRole.count({
+        where: {
+          role: {
+            organizationId: actor.organizationId,
+            code: 'SUPER_ADMIN',
+          },
+          userId: { not: userId },
+          user: { isActive: true },
+        },
+      });
+      if (otherAdmins === 0) {
+        throw new BadRequestException({
+          error: 'LAST_SUPER_ADMIN',
+          message: 'Cannot delete the last active SUPER_ADMIN account',
+        });
+      }
+    }
+
+    const guard = await this.prisma.guardProfile.findFirst({
+      where: { organizationId: actor.organizationId, userId },
+      select: { id: true, employeeNumber: true },
+    });
+    if (guard) {
+      throw new ConflictException({
+        error: 'USER_HAS_GUARD_PROFILE',
+        message: `User is linked to guard ${guard.employeeNumber}; remove the guard profile link before deleting`,
+      });
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.employee.updateMany({
+        where: { organizationId: actor.organizationId, userId },
+        data: { userId: null },
+      });
+      await tx.user.delete({ where: { id: userId } });
+    });
+
+    await this.audit.record({
+      organizationId: actor.organizationId,
+      actorId: actor.id,
+      action: 'IDENTITY_USER_DELETED',
+      resourceType: 'User',
+      resourceId: userId,
+      before: {
+        email: target.email,
+        fullName: target.fullName,
+        roles: roleCodes,
+      },
+    });
+
+    return { deleted: true, id: userId };
   }
 
   /** M5-B — org-scoped login attempts (success + failure). */

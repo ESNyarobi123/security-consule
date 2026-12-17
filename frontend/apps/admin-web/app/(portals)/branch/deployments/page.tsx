@@ -2,11 +2,13 @@
 
 import {
   createDeployment,
+  deleteDeployment,
   endDeployment,
   listDeploymentContractOptions,
   listDeployments,
   listGuards,
   listSites,
+  updateDeployment,
   type Deployment,
   type DeploymentContractOption,
   type Guard,
@@ -63,6 +65,7 @@ export default function BranchDeploymentsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
+  const [editRow, setEditRow] = useState<Deployment | null>(null);
   const [endingId, setEndingId] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
@@ -187,6 +190,23 @@ export default function BranchDeploymentsPage() {
     }
   }
 
+  async function onDelete(row: Deployment) {
+    if (
+      !window.confirm(
+        `Delete this deployment (${guardLabel(row.guardId).primary} @ ${siteLabel(row.siteId).primary})?`,
+      )
+    ) {
+      return;
+    }
+    setError(null);
+    try {
+      await deleteDeployment(row.id);
+      await refresh();
+    } catch (err) {
+      setError(formatApiError(err));
+    }
+  }
+
   return (
     <BranchShell
       title="Deployments"
@@ -276,6 +296,8 @@ export default function BranchDeploymentsPage() {
         siteLabel={siteLabel}
         endingId={endingId}
         onEnd={(id) => void onEnd(id)}
+        onEdit={(row) => setEditRow(row)}
+        onDelete={(row) => void onDelete(row)}
         toolbar={
           <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
             <label className="flex min-w-0 flex-1 items-center gap-2 rounded-lg border border-[#e1dfdd] bg-white px-3 py-2 shadow-sm focus-within:border-[#0078d4] focus-within:ring-1 focus-within:ring-[#0078d4]">
@@ -344,17 +366,33 @@ export default function BranchDeploymentsPage() {
           }}
         />
       ) : null}
+
+      {editRow ? (
+        <CreateDeploymentModal
+          editing={editRow}
+          guards={guards}
+          sites={sites}
+          contracts={billableContracts}
+          onClose={() => setEditRow(null)}
+          onCreated={async () => {
+            setEditRow(null);
+            await refresh();
+          }}
+        />
+      ) : null}
     </BranchShell>
   );
 }
 
 function CreateDeploymentModal({
+  editing,
   guards,
   sites,
   contracts,
   onClose,
   onCreated,
 }: {
+  editing?: Deployment | null;
   guards: Guard[];
   sites: Site[];
   contracts: DeploymentContractOption[];
@@ -363,14 +401,21 @@ function CreateDeploymentModal({
 }) {
   const eligible = guards.filter(
     (g) =>
-      g.deploymentEligible &&
+      (g.deploymentEligible || g.id === editing?.guardId) &&
       (g.status === 'ACTIVE' || g.status === 'AVAILABLE'),
   );
-  const [guardId, setGuardId] = useState(eligible[0]?.id ?? guards[0]?.id ?? '');
-  const [contractId, setContractId] = useState(contracts[0]?.id ?? '');
-  const [siteId, setSiteId] = useState('');
+  const [guardId, setGuardId] = useState(
+    editing?.guardId ?? eligible[0]?.id ?? '',
+  );
+  const [contractId, setContractId] = useState(
+    editing?.contractId ?? contracts[0]?.id ?? '',
+  );
+  const [siteId, setSiteId] = useState(editing?.siteId ?? '');
   const [startDate, setStartDate] = useState(
-    new Date().toISOString().slice(0, 10),
+    editing ? editing.startDate.slice(0, 10) : new Date().toISOString().slice(0, 10),
+  );
+  const [endDate, setEndDate] = useState(
+    editing?.endDate ? editing.endDate.slice(0, 10) : '',
   );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -403,8 +448,16 @@ function CreateDeploymentModal({
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
+    if (!guardId) {
+      setError(
+        'No deployment-eligible guard selected. Mark a guard deployable first (Operations → Guards → Make deployable).',
+      );
+      return;
+    }
     if (!contractId) {
-      setError('Select a billable contract');
+      setError(
+        'Select a billable contract (APPROVED/ACTIVE/EXPIRING). Approve a DRAFT contract first from Contracts.',
+      );
       return;
     }
     if (!siteId) {
@@ -418,12 +471,25 @@ function CreateDeploymentModal({
     setSaving(true);
     setError(null);
     try {
-      await createDeployment({
-        guardId,
-        siteId,
-        contractId,
-        startDate: new Date(startDate).toISOString(),
-      });
+      if (editing) {
+        await updateDeployment(editing.id, {
+          guardId,
+          siteId,
+          contractId,
+          startDate: new Date(startDate).toISOString(),
+          endDate: endDate ? new Date(endDate).toISOString() : null,
+        });
+      } else {
+        await createDeployment({
+          guardId,
+          siteId,
+          contractId,
+          startDate: new Date(startDate).toISOString(),
+          ...(endDate
+            ? { endDate: new Date(endDate).toISOString() }
+            : {}),
+        });
+      }
       await onCreated();
     } catch (err) {
       setError(formatApiError(err));
@@ -433,7 +499,10 @@ function CreateDeploymentModal({
   }
 
   return (
-    <Modal title="Deploy guard" onClose={onClose}>
+    <Modal
+      title={editing ? 'Edit deployment' : 'Deploy guard'}
+      onClose={onClose}
+    >
       <form onSubmit={onSubmit} className="space-y-3">
         {error ? (
           <p className="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
@@ -447,17 +516,27 @@ function CreateDeploymentModal({
             value={guardId}
             onChange={(e) => setGuardId(e.target.value)}
             required
+            disabled={eligible.length === 0}
           >
-            {(eligible.length ? eligible : guards).map((g) => (
-              <option key={g.id} value={g.id}>
-                {g.fullName
-                  ? `${g.fullName} (${g.employeeNumber})`
-                  : g.employeeNumber}{' '}
-                ({g.status}
-                {g.deploymentEligible ? '' : ', not eligible'})
-              </option>
-            ))}
+            {eligible.length === 0 ? (
+              <option value="">No deployment-eligible guards</option>
+            ) : (
+              eligible.map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.fullName
+                    ? `${g.fullName} (${g.employeeNumber})`
+                    : g.employeeNumber}{' '}
+                  ({g.status})
+                </option>
+              ))
+            )}
           </select>
+          {eligible.length === 0 ? (
+            <span className="mt-1 block text-[11px] text-amber-800">
+              All guards are ineligible or not ACTIVE/AVAILABLE. Open
+              Operations → Guards and click “Make deployable” on a guard first.
+            </span>
+          ) : null}
         </label>
         <label className="block text-xs font-medium text-[#605e5c]">
           Contract
@@ -477,6 +556,13 @@ function CreateDeploymentModal({
               ))
             )}
           </select>
+          {contracts.length === 0 ? (
+            <span className="mt-1 block text-[11px] text-amber-800">
+              Contracts must be APPROVED, ACTIVE or EXPIRING and cover at least
+              one site. Submit and approve the contract on Contracts first, and
+              make sure it has bound sites.
+            </span>
+          ) : null}
         </label>
         <label className="block text-xs font-medium text-[#605e5c]">
           Site
@@ -512,6 +598,15 @@ function CreateDeploymentModal({
             required
           />
         </label>
+        <label className="block text-xs font-medium text-[#605e5c]">
+          End date (optional)
+          <input
+            type="date"
+            className={`${inputCls} mt-1`}
+            value={endDate}
+            onChange={(e) => setEndDate(e.target.value)}
+          />
+        </label>
         <div className="flex justify-end gap-2 pt-2">
           <button type="button" className={btnSecondary} onClick={onClose}>
             Cancel
@@ -519,9 +614,9 @@ function CreateDeploymentModal({
           <button
             type="submit"
             className={btnPrimary}
-            disabled={saving || !contractId || !siteId}
+            disabled={saving || !guardId || !contractId || !siteId}
           >
-            {saving ? 'Saving…' : 'Deploy'}
+            {saving ? 'Saving…' : editing ? 'Save changes' : 'Deploy'}
           </button>
         </div>
       </form>

@@ -18,6 +18,7 @@ import {
   CONTRACT_SERVICE_TYPES,
   ContractResponseDto,
   CreateContractDto,
+  UpdateContractDto,
 } from '../presentation/dto/contract.dto';
 
 const CANONICAL_SERVICE = new Set<string>(CONTRACT_SERVICE_TYPES);
@@ -194,8 +195,7 @@ export class ContractsService {
   }
 
   /**
-   * Replace bound sites on a DRAFT contract only (avoids silently changing
-   * active commercial coverage).
+   * Replace bound sites on a non-terminal contract.
    */
   async setSites(
     id: string,
@@ -203,9 +203,12 @@ export class ContractsService {
     user: AuthUser,
   ): Promise<ContractResponseDto> {
     const existing = await this.findOrThrow(id, user.organizationId);
-    if (existing.status !== ContractStatus.DRAFT) {
+    if (
+      existing.status === ContractStatus.TERMINATED ||
+      existing.status === ContractStatus.CANCELLED
+    ) {
       throw new BadRequestException(
-        'Sites can only be replaced while the contract is DRAFT',
+        `Cannot change sites on a ${existing.status} contract`,
       );
     }
 
@@ -241,6 +244,168 @@ export class ContractsService {
     });
 
     return this.toDtoEnriched(existing);
+  }
+
+  async update(
+    id: string,
+    dto: UpdateContractDto,
+    user: AuthUser,
+  ): Promise<ContractResponseDto> {
+    const existing = await this.findOrThrow(id, user.organizationId);
+    if (
+      existing.status === ContractStatus.TERMINATED ||
+      existing.status === ContractStatus.CANCELLED
+    ) {
+      throw new BadRequestException(
+        `Cannot edit a ${existing.status} contract`,
+      );
+    }
+
+    let serviceTypes: string[] | undefined;
+    if (dto.serviceTypes !== undefined) {
+      const cleaned = dto.serviceTypes.map((s) => s.trim()).filter(Boolean);
+      if (cleaned.length === 0) {
+        throw new BadRequestException('Select at least one service type');
+      }
+      const invalid = cleaned.filter((s) => !CANONICAL_SERVICE.has(s));
+      if (invalid.length > 0) {
+        throw new BadRequestException(
+          `Unknown service type(s): ${invalid.join(', ')}`,
+        );
+      }
+      serviceTypes = [...new Set(cleaned)];
+    }
+
+    const startDate = dto.startDate ? new Date(dto.startDate) : existing.startDate;
+    const endDate = dto.endDate ? new Date(dto.endDate) : existing.endDate;
+    if (endDate < startDate) {
+      throw new BadRequestException('endDate must be on or after startDate');
+    }
+    const renewalDate =
+      dto.renewalDate !== undefined
+        ? dto.renewalDate
+          ? new Date(dto.renewalDate)
+          : null
+        : existing.renewalDate;
+    if (renewalDate) {
+      const renewal = new Date(renewalDate);
+      renewal.setHours(0, 0, 0, 0);
+      const start = new Date(startDate);
+      start.setHours(0, 0, 0, 0);
+      if (renewal < start) {
+        throw new BadRequestException(
+          'renewalDate must be on or after startDate',
+        );
+      }
+    }
+
+    let uniqueSiteIds: string[] | undefined;
+    if (dto.siteIds !== undefined) {
+      uniqueSiteIds = [...new Set(dto.siteIds)];
+      await this.validateCustomerSites(
+        user.organizationId,
+        existing.customerId,
+        uniqueSiteIds,
+      );
+    }
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const next = await tx.contract.update({
+        where: { id },
+        data: {
+          ...(dto.title !== undefined ? { title: dto.title.trim() } : {}),
+          ...(serviceTypes !== undefined
+            ? { serviceTypes, serviceType: serviceTypes[0]! }
+            : {}),
+          ...(dto.startDate !== undefined ? { startDate } : {}),
+          ...(dto.endDate !== undefined ? { endDate } : {}),
+          ...(dto.monthlyFee !== undefined ? { monthlyFee: dto.monthlyFee } : {}),
+          ...(dto.currency !== undefined ? { currency: dto.currency } : {}),
+          ...(dto.paymentTerms !== undefined
+            ? { paymentTerms: dto.paymentTerms }
+            : {}),
+          ...(dto.guardCount !== undefined ? { guardCount: dto.guardCount } : {}),
+          ...(dto.slaTerms !== undefined ? { slaTerms: dto.slaTerms } : {}),
+          ...(dto.contractKind !== undefined
+            ? { contractKind: dto.contractKind }
+            : {}),
+          ...(dto.renewalDate !== undefined ? { renewalDate } : {}),
+          ...(dto.noticePeriodDays !== undefined
+            ? { noticePeriodDays: dto.noticePeriodDays }
+            : {}),
+          ...(dto.invoiceFrequency !== undefined
+            ? { invoiceFrequency: dto.invoiceFrequency }
+            : {}),
+          ...(dto.vatApplicable !== undefined
+            ? { vatApplicable: dto.vatApplicable }
+            : {}),
+          ...(dto.slaLevel !== undefined ? { slaLevel: dto.slaLevel } : {}),
+          version: { increment: 1 },
+        },
+      });
+
+      if (uniqueSiteIds !== undefined) {
+        await tx.contractSite.deleteMany({
+          where: { contractId: id, organizationId: user.organizationId },
+        });
+        if (uniqueSiteIds.length > 0) {
+          await tx.contractSite.createMany({
+            data: uniqueSiteIds.map((siteId) => ({
+              organizationId: user.organizationId,
+              contractId: id,
+              siteId,
+            })),
+          });
+        }
+      }
+      return next;
+    });
+
+    await this.audit.record({
+      organizationId: user.organizationId,
+      actorId: user.id,
+      action: 'contract.updated',
+      resourceType: 'Contract',
+      resourceId: id,
+      before: existing,
+      after: {
+        ...updated,
+        ...(uniqueSiteIds !== undefined ? { siteIds: uniqueSiteIds } : {}),
+      },
+    });
+
+    return this.toDtoEnriched(updated);
+  }
+
+  async remove(
+    id: string,
+    user: AuthUser,
+  ): Promise<{ deleted: true; id: string }> {
+    const existing = await this.findOrThrow(id, user.organizationId);
+    const [deployments, invoices] = await Promise.all([
+      this.prisma.guardDeployment.count({
+        where: { organizationId: user.organizationId, contractId: id },
+      }),
+      this.prisma.invoice.count({
+        where: { organizationId: user.organizationId, contractId: id },
+      }),
+    ]);
+    if (deployments + invoices > 0) {
+      throw new ConflictException({
+        error: 'CONTRACT_IN_USE',
+        message: `Contract has linked records (${deployments} deployment(s), ${invoices} invoice(s)). Remove/end them first or terminate the contract instead.`,
+      });
+    }
+    await this.prisma.contract.delete({ where: { id } });
+    await this.audit.record({
+      organizationId: user.organizationId,
+      actorId: user.id,
+      action: 'contract.deleted',
+      resourceType: 'Contract',
+      resourceId: id,
+      before: existing,
+    });
+    return { deleted: true, id };
   }
 
   async list(
@@ -434,6 +599,8 @@ export class ContractsService {
 
   /**
    * Ensure each site exists in the org and belongs to the contract customer.
+   * Sites with no customer yet are linked to this customer automatically so a
+   * fresh site can be put on a contract without visiting the customer first.
    */
   private async validateCustomerSites(
     organizationId: string,
@@ -443,20 +610,35 @@ export class ContractsService {
     if (siteIds.length === 0) return;
 
     const sites = await this.prisma.site.findMany({
-      where: {
-        id: { in: siteIds },
-        organizationId,
-        customerId,
-      },
-      select: { id: true },
+      where: { id: { in: siteIds }, organizationId },
+      select: { id: true, customerId: true },
     });
-    if (sites.length === siteIds.length) return;
-
-    const found = new Set(sites.map((s) => s.id));
-    const missing = siteIds.filter((id) => !found.has(id));
-    throw new BadRequestException(
-      `Site(s) not found for this customer/organization: ${missing.join(', ')}`,
+    if (sites.length !== siteIds.length) {
+      const found = new Set(sites.map((s) => s.id));
+      const missing = siteIds.filter((id) => !found.has(id));
+      throw new BadRequestException(
+        `Site(s) not found in organization: ${missing.join(', ')}`,
+      );
+    }
+    const foreign = sites.filter(
+      (s) => s.customerId && s.customerId !== customerId,
     );
+    if (foreign.length > 0) {
+      throw new BadRequestException(
+        `Site(s) belong to another customer: ${foreign.map((s) => s.id).join(', ')}`,
+      );
+    }
+    const unlinked = sites.filter((s) => !s.customerId);
+    if (unlinked.length > 0) {
+      await this.prisma.site.updateMany({
+        where: {
+          organizationId,
+          id: { in: unlinked.map((s) => s.id) },
+          customerId: null,
+        },
+        data: { customerId },
+      });
+    }
   }
 
   private async loadSitesByContract(

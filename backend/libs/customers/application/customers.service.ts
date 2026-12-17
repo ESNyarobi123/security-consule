@@ -341,6 +341,68 @@ export class CustomersService {
     return this.enrichOne(customer);
   }
 
+  async remove(
+    id: string,
+    user: AuthUser,
+  ): Promise<{ deleted: true; id: string }> {
+    if (user.customerId) {
+      throw new ForbiddenException({
+        error: 'CUSTOMER_SCOPE_DENIED',
+        message: 'Customer portal users cannot delete customers',
+      });
+    }
+    const existing = await this.prisma.customer.findFirst({
+      where: { id, organizationId: user.organizationId },
+    });
+    if (!existing) throw new NotFoundException('Customer not found');
+
+    const [contracts, sites, users, invoices, employees] = await Promise.all([
+      this.prisma.contract.count({
+        where: { organizationId: user.organizationId, customerId: id },
+      }),
+      this.prisma.site.count({
+        where: { organizationId: user.organizationId, customerId: id },
+      }),
+      this.prisma.user.count({
+        where: { organizationId: user.organizationId, customerId: id },
+      }),
+      this.prisma.invoice.count({
+        where: { organizationId: user.organizationId, customerId: id },
+      }),
+      this.prisma.customerEmployee.count({
+        where: { organizationId: user.organizationId, customerId: id },
+      }),
+    ]);
+    if (contracts + sites + users + invoices + employees > 0) {
+      throw new ConflictException({
+        error: 'CUSTOMER_IN_USE',
+        message: `Customer has linked records (${contracts} contract(s), ${sites} site(s), ${users} portal user(s), ${invoices} invoice(s), ${employees} employee(s)). Remove or reassign them, or set the customer to TERMINATED instead.`,
+      });
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.customerContact.deleteMany({ where: { customerId: id } });
+      await tx.customerComplaint.deleteMany({ where: { customerId: id } });
+      await tx.customerServiceRequest.deleteMany({ where: { customerId: id } });
+      await tx.marketingLead.updateMany({
+        where: { organizationId: user.organizationId, customerId: id },
+        data: { customerId: null },
+      });
+      await tx.customer.delete({ where: { id } });
+    });
+
+    await this.audit.record({
+      organizationId: user.organizationId,
+      actorId: user.id,
+      action: 'customer.deleted',
+      resourceType: 'Customer',
+      resourceId: id,
+      before: existing,
+    });
+
+    return { deleted: true, id };
+  }
+
   async me(user: AuthUser): Promise<CustomerResponseDto> {
     const customerId = requireCustomerScope(user);
     const customer = await this.prisma.customer.findFirst({

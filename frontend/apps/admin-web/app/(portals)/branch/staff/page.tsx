@@ -4,6 +4,7 @@ import { getSessionUser } from '@pssms/auth';
 import { can } from '@pssms/permissions';
 import {
   createBranchStaffMember,
+  deleteBranchStaffMember,
   getBranchStaffRoster,
   listBranchStaff,
   updateBranchStaffMember,
@@ -192,6 +193,24 @@ export default function BranchStaffPage() {
       setFormError(formatApiError(err));
     } finally {
       setSaving(false);
+    }
+  };
+
+  const onDelete = async (row: BranchStaffMember) => {
+    if (
+      !window.confirm(
+        `Delete staff member ${row.fullName} (${row.employeeNumber})? This cannot be undone.`,
+      )
+    ) {
+      return;
+    }
+    setError(null);
+    try {
+      await deleteBranchStaffMember(row.id);
+      setNotice(`${row.fullName} deleted.`);
+      await load();
+    } catch (err) {
+      setError(formatApiError(err));
     }
   };
 
@@ -432,6 +451,16 @@ export default function BranchStaffPage() {
                     Suspend
                   </button>
                 )}
+                {!r.guardId ? (
+                  <button
+                    type="button"
+                    className={`${btnSecondary} !text-rose-700`}
+                    onClick={() => void onDelete(r)}
+                    title="Delete this staff record permanently"
+                  >
+                    Delete
+                  </button>
+                ) : null}
               </div>
             ),
           },

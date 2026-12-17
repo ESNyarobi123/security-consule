@@ -2,12 +2,14 @@
 
 import {
   createIncident,
+  deleteIncident,
   getDocumentDownloadUrl,
   listDocuments,
   listIncidentCategoryOptions,
   listIncidentOfficerOptions,
   listIncidents,
   listSites,
+  updateIncident,
   updateIncidentStatus,
   uploadDocument,
   type DocumentObject,
@@ -96,6 +98,7 @@ export default function BranchIncidentsPage() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [statusRow, setStatusRow] = useState<Incident | null>(null);
+  const [editRow, setEditRow] = useState<Incident | null>(null);
   const [detailRow, setDetailRow] = useState<Incident | null>(null);
   const [evidenceRow, setEvidenceRow] = useState<Incident | null>(null);
 
@@ -296,6 +299,37 @@ export default function BranchIncidentsPage() {
                           Update
                         </button>
                       ) : null}
+                      {r.status !== 'CLOSED' ? (
+                        <button
+                          type="button"
+                          className="text-xs font-medium text-[#0078d4] hover:underline"
+                          onClick={() => {
+                            setActionError(null);
+                            setEditRow(r);
+                          }}
+                        >
+                          Edit
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        className="text-xs font-medium text-rose-600 hover:underline"
+                        onClick={() => {
+                          if (
+                            !window.confirm(
+                              `Delete incident ${r.incidentNumber} — ${r.title}?`,
+                            )
+                          ) {
+                            return;
+                          }
+                          setActionError(null);
+                          void deleteIncident(r.id)
+                            .then(() => refresh())
+                            .catch((err) => setActionError(formatApiError(err)));
+                        }}
+                      >
+                        Delete
+                      </button>
                       {r.status !== 'CLOSED' && next.length === 0 ? (
                         <span
                           className="max-w-[140px] text-[11px] text-amber-800"
@@ -333,6 +367,20 @@ export default function BranchIncidentsPage() {
           onClose={() => setStatusRow(null)}
           onUpdated={async () => {
             setStatusRow(null);
+            await refresh();
+          }}
+        />
+      ) : null}
+
+      {editRow ? (
+        <EditIncidentModal
+          incident={editRow}
+          sites={sites}
+          categories={categories}
+          officers={officers}
+          onClose={() => setEditRow(null)}
+          onSaved={async () => {
+            setEditRow(null);
             await refresh();
           }}
         />
@@ -529,6 +577,212 @@ function CreateIncidentModal({
           </button>
           <button type="submit" className={btnPrimary} disabled={submitting}>
             {submitting ? 'Saving…' : 'Create'}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function toIncidentLocalInput(d: Date) {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function EditIncidentModal({
+  incident,
+  sites,
+  categories,
+  officers,
+  onClose,
+  onSaved,
+}: {
+  incident: Incident;
+  sites: Site[];
+  categories: IncidentCategoryOption[];
+  officers: IncidentOfficerOption[];
+  onClose: () => void;
+  onSaved: () => Promise<void>;
+}) {
+  const [siteId, setSiteId] = useState(incident.siteId);
+  const [category, setCategory] = useState(incident.category);
+  const [title, setTitle] = useState(incident.title);
+  const [description, setDescription] = useState(incident.description);
+  const [severity, setSeverity] = useState<IncidentSeverity>(incident.severity);
+  const [locationDescription, setLocationDescription] = useState(
+    incident.locationDescription ?? '',
+  );
+  const [assignedTo, setAssignedTo] = useState(incident.assignedTo ?? '');
+  const [occurredAt, setOccurredAt] = useState(
+    toIncidentLocalInput(
+      incident.occurredAt ? new Date(incident.occurredAt) : new Date(),
+    ),
+  );
+  const [actionTaken, setActionTaken] = useState(incident.actionTaken ?? '');
+  const [resolution, setResolution] = useState(incident.resolution ?? '');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    setError(null);
+    try {
+      await updateIncident(incident.id, {
+        siteId,
+        category,
+        title: title.trim(),
+        description: description.trim(),
+        severity,
+        locationDescription: locationDescription.trim(),
+        assignedTo: assignedTo || null,
+        occurredAt: new Date(occurredAt).toISOString(),
+        actionTaken: actionTaken.trim(),
+        resolution: resolution.trim(),
+      });
+      await onSaved();
+    } catch (err) {
+      setError(formatApiError(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Modal
+      title={`Edit ${incident.incidentNumber}`}
+      description="Edit incident details (closed incidents are immutable)."
+      onClose={onClose}
+      size="lg"
+    >
+      <form
+        onSubmit={onSubmit}
+        className="max-h-[75vh] space-y-3 overflow-y-auto pr-1"
+      >
+        {error ? (
+          <p className="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+            {error}
+          </p>
+        ) : null}
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="block text-xs font-medium text-[#605e5c]">
+            Site
+            <select
+              className={`${inputCls} mt-1`}
+              value={siteId}
+              onChange={(e) => setSiteId(e.target.value)}
+              required
+            >
+              {sites.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.code} — {s.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="block text-xs font-medium text-[#605e5c]">
+            Category
+            <select
+              className={`${inputCls} mt-1`}
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+              required
+            >
+              {categories.map((c) => (
+                <option key={c.value} value={c.value}>
+                  {c.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="block text-xs font-medium text-[#605e5c]">
+            Severity
+            <select
+              className={`${inputCls} mt-1`}
+              value={severity}
+              onChange={(e) => setSeverity(e.target.value as IncidentSeverity)}
+            >
+              {SEVERITIES.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="block text-xs font-medium text-[#605e5c]">
+            Occurred at
+            <input
+              type="datetime-local"
+              className={`${inputCls} mt-1`}
+              value={occurredAt}
+              onChange={(e) => setOccurredAt(e.target.value)}
+              required
+            />
+          </label>
+          <label className="block text-xs font-medium text-[#605e5c]">
+            Responsible officer
+            <select
+              className={`${inputCls} mt-1`}
+              value={assignedTo}
+              onChange={(e) => setAssignedTo(e.target.value)}
+            >
+              <option value="">Unassigned</option>
+              {officers.map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.fullName}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="block text-xs font-medium text-[#605e5c]">
+            Location within site
+            <input
+              className={`${inputCls} mt-1`}
+              value={locationDescription}
+              onChange={(e) => setLocationDescription(e.target.value)}
+            />
+          </label>
+        </div>
+        <label className="block text-xs font-medium text-[#605e5c]">
+          Title
+          <input
+            className={`${inputCls} mt-1`}
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            required
+          />
+        </label>
+        <label className="block text-xs font-medium text-[#605e5c]">
+          Description
+          <textarea
+            className={`${inputCls} mt-1 min-h-[90px]`}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            required
+          />
+        </label>
+        <label className="block text-xs font-medium text-[#605e5c]">
+          Action taken
+          <textarea
+            className={`${inputCls} mt-1 min-h-[60px]`}
+            value={actionTaken}
+            onChange={(e) => setActionTaken(e.target.value)}
+          />
+        </label>
+        <label className="block text-xs font-medium text-[#605e5c]">
+          Resolution
+          <textarea
+            className={`${inputCls} mt-1 min-h-[60px]`}
+            value={resolution}
+            onChange={(e) => setResolution(e.target.value)}
+          />
+        </label>
+        <div className="flex justify-end gap-2 pt-1">
+          <button type="button" className={btnSecondary} onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" className={btnPrimary} disabled={saving}>
+            {saving ? 'Saving…' : 'Save changes'}
           </button>
         </div>
       </form>

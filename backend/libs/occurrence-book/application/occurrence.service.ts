@@ -21,6 +21,7 @@ import {
   EobCategoryOptionDto,
   OccurrenceHistoryVersionDto,
   OccurrenceResponseDto,
+  UpdateOccurrenceDto,
 } from '../presentation/dto/occurrence.dto';
 
 type OccurrenceRow = {
@@ -264,6 +265,111 @@ export class OccurrenceService {
       updated.approvedBy,
     ]);
     return this.toDto(updated, site ?? undefined, names);
+  }
+
+  async update(
+    entryId: string,
+    dto: UpdateOccurrenceDto,
+    user: AuthUser,
+  ): Promise<OccurrenceResponseDto> {
+    const entry = await this.prisma.occurrenceEntry.findFirst({
+      where: { id: entryId, organizationId: user.organizationId },
+    });
+    if (!entry) throw new NotFoundException('Occurrence entry not found');
+    assertSiteAccess(user, entry.siteId);
+    if (!entry.isCurrent) {
+      throw new BadRequestException(
+        'Only the current occurrence version can be edited',
+      );
+    }
+    const updated = await this.prisma.occurrenceEntry.update({
+      where: { id: entry.id },
+      data: {
+        ...(dto.category !== undefined
+          ? { category: dto.category.trim() }
+          : {}),
+        ...(dto.description !== undefined
+          ? { description: dto.description.trim() }
+          : {}),
+        ...(dto.recordedAt !== undefined
+          ? { recordedAt: new Date(dto.recordedAt) }
+          : {}),
+      },
+    });
+    await this.audit.record({
+      organizationId: user.organizationId,
+      actorId: user.id,
+      action: 'occurrence.updated',
+      resourceType: 'OccurrenceEntry',
+      resourceId: updated.id,
+      before: entry,
+      after: updated,
+    });
+    const site = await this.prisma.site.findFirst({
+      where: { id: updated.siteId, organizationId: user.organizationId },
+      select: { id: true, code: true, name: true },
+    });
+    const names = await this.userNames(user.organizationId, [
+      updated.officerId,
+      updated.approvedBy,
+    ]);
+    return this.toDto(updated, site ?? undefined, names);
+  }
+
+  async remove(
+    entryId: string,
+    user: AuthUser,
+  ): Promise<{ deleted: true; id: string }> {
+    const entry = await this.prisma.occurrenceEntry.findFirst({
+      where: { id: entryId, organizationId: user.organizationId },
+    });
+    if (!entry) throw new NotFoundException('Occurrence entry not found');
+    assertSiteAccess(user, entry.siteId);
+
+    const rows = await this.prisma.occurrenceEntry.findMany({
+      where: { organizationId: user.organizationId },
+      select: { id: true, parentEntryId: true },
+    });
+    const childrenByParent = new Map<string, string[]>();
+    for (const r of rows) {
+      if (!r.parentEntryId) continue;
+      const list = childrenByParent.get(r.parentEntryId) ?? [];
+      list.push(r.id);
+      childrenByParent.set(r.parentEntryId, list);
+    }
+    let rootId = entry.id;
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    const seenUp = new Set<string>([rootId]);
+    for (;;) {
+      const current = byId.get(rootId);
+      if (!current?.parentEntryId || seenUp.has(current.parentEntryId)) break;
+      seenUp.add(current.parentEntryId);
+      rootId = current.parentEntryId;
+    }
+    const chainIds = new Set<string>();
+    const stack = [rootId];
+    while (stack.length > 0) {
+      const id = stack.pop()!;
+      if (chainIds.has(id)) continue;
+      chainIds.add(id);
+      for (const child of childrenByParent.get(id) ?? []) stack.push(child);
+    }
+
+    await this.prisma.occurrenceEntry.deleteMany({
+      where: {
+        organizationId: user.organizationId,
+        id: { in: [...chainIds] },
+      },
+    });
+    await this.audit.record({
+      organizationId: user.organizationId,
+      actorId: user.id,
+      action: 'occurrence.deleted',
+      resourceType: 'OccurrenceEntry',
+      resourceId: entryId,
+      before: { ...entry, deletedVersionIds: [...chainIds] },
+    });
+    return { deleted: true, id: entryId };
   }
 
   async list(

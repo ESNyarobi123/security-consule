@@ -3,6 +3,7 @@
 import {
   approvePayrollCycle,
   createPayrollCycle,
+  deletePayrollCycle,
   downloadPayrollBankFile,
   downloadPayrollMobileFile,
   generatePayrollCycle,
@@ -21,6 +22,7 @@ import {
   markPayrollPaid,
   scanPayrollDueAlerts,
   submitPayrollCycle,
+  updatePayrollCycle,
   type PayrollCycle,
   type PayrollCycleReadiness,
   type PayrollDueAlert,
@@ -109,6 +111,10 @@ export default function PayrollCyclesPage() {
   >('all');
 
   const [showCreate, setShowCreate] = useState(false);
+  const [editCycle, setEditCycle] = useState<PayrollCycle | null>(null);
+  const [editStart, setEditStart] = useState('');
+  const [editEnd, setEditEnd] = useState('');
+  const [editBusy, setEditBusy] = useState(false);
   const [periodStart, setPeriodStart] = useState('');
   const [periodEnd, setPeriodEnd] = useState('');
   const [tenantType, setTenantType] = useState<
@@ -612,6 +618,28 @@ export default function PayrollCyclesPage() {
           busyId={busyId}
           onOpenPayslips={(id) => void openPayslips(id)}
           onAction={(c, a) => void runAction(c, a)}
+          onEditCycle={(c) => {
+            setEditCycle(c);
+            setEditStart(c.periodStart.slice(0, 10));
+            setEditEnd(c.periodEnd.slice(0, 10));
+          }}
+          onDeleteCycle={(c) => {
+            if (
+              !window.confirm(
+                `Delete payroll cycle ${c.cycleCode}? Only non-approved/non-paid cycles can be deleted.`,
+              )
+            ) {
+              return;
+            }
+            setBusyId(c.id);
+            setError(null);
+            void deletePayrollCycle(c.id)
+              .then(() => load())
+              .catch((err) =>
+                setError(err instanceof Error ? err.message : String(err)),
+              )
+              .finally(() => setBusyId(null));
+          }}
           toolbar={
             <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
               <label className="flex min-w-0 flex-1 items-center gap-2 rounded-lg border border-[#e1dfdd] bg-white px-3 py-2 shadow-sm focus-within:border-[#0078d4] focus-within:ring-1 focus-within:ring-[#0078d4]">
@@ -1019,6 +1047,67 @@ export default function PayrollCyclesPage() {
               </button>
               <button type="submit" disabled={creating} className={btnPrimary}>
                 {creating ? 'Creating…' : 'Create cycle'}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      ) : null}
+      {editCycle ? (
+        <Modal
+          title={`Edit payroll cycle ${editCycle.cycleCode}`}
+          description="Edit the period while the cycle has no payslips (DRAFT/CALCULATED only)."
+          onClose={() => setEditCycle(null)}
+        >
+          <form
+            className="space-y-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              setEditBusy(true);
+              setError(null);
+              void updatePayrollCycle(editCycle.id, {
+                periodStart: editStart,
+                periodEnd: editEnd,
+              })
+                .then(async () => {
+                  setEditCycle(null);
+                  await load();
+                })
+                .catch((err) =>
+                  setError(err instanceof Error ? err.message : String(err)),
+                )
+                .finally(() => setEditBusy(false));
+            }}
+          >
+            <label className="block text-sm font-medium">
+              Period start
+              <input
+                type="date"
+                className={inputCls}
+                value={editStart}
+                onChange={(e) => setEditStart(e.target.value)}
+                required
+              />
+            </label>
+            <label className="block text-sm font-medium">
+              Period end
+              <input
+                type="date"
+                className={inputCls}
+                value={editEnd}
+                onChange={(e) => setEditEnd(e.target.value)}
+                required
+              />
+            </label>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                className={btnSecondary}
+                onClick={() => setEditCycle(null)}
+              >
+                Cancel
+              </button>
+              <button type="submit" className={btnPrimary} disabled={editBusy}>
+                {editBusy ? 'Saving…' : 'Save changes'}
               </button>
             </div>
           </form>

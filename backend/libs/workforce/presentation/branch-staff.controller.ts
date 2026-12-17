@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   Patch,
@@ -79,5 +80,14 @@ export class BranchStaffController {
     @CurrentUser() user: AuthUser,
   ) {
     return this.service.update(id, dto, user);
+  }
+
+  @Delete(':id')
+  @ApiOperation({
+    summary: 'Delete branch staff (office staff only; guards keep their profile)',
+  })
+  @ApiOkResponse({ description: 'Deleted' })
+  remove(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.service.remove(id, user);
   }
 }

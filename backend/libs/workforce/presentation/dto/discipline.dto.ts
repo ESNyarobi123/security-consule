@@ -35,6 +35,17 @@ export class CreateDisciplineCaseDto {
 }
 
 export class UpdateDisciplineCaseDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsDateString()
+  incidentDate?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MinLength(2)
+  category?: string;
+
   @ApiPropertyOptional({ enum: DisciplineStatus })
   @IsOptional()
   @IsEnum(DisciplineStatus)

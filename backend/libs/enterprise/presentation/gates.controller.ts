@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   Patch,
@@ -70,7 +71,7 @@ export class GatesController {
   }
 
   @Patch(':id')
-  @ApiOperation({ summary: 'Update gate name/type/active' })
+  @ApiOperation({ summary: 'Update gate code/name/type/active' })
   @ApiOkResponse({ type: GateResponseDto })
   update(
     @Param('id') id: string,
@@ -78,5 +79,12 @@ export class GatesController {
     @CurrentUser() user: AuthUser,
   ) {
     return this.service.update(id, dto, user);
+  }
+
+  @Delete(':id')
+  @ApiOperation({ summary: 'Delete gate (access point)' })
+  @ApiOkResponse({ description: 'Deleted' })
+  remove(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.service.remove(id, user);
   }
 }

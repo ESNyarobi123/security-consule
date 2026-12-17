@@ -25,6 +25,7 @@ import {
   MonthRosterResultDto,
   ReplaceShiftAssignmentDto,
   ShiftResponseDto,
+  UpdateShiftDto,
 } from '../presentation/dto/operations.dto';
 import {
   MAX_SHIFT_HOURS,
@@ -375,6 +376,136 @@ export class ShiftsService {
     });
 
     return this.toDto(shift);
+  }
+
+  async update(
+    id: string,
+    dto: UpdateShiftDto,
+    user: AuthUser,
+  ): Promise<ShiftResponseDto> {
+    const existing = await this.prisma.shift.findFirst({
+      where: { id, organizationId: user.organizationId },
+    });
+    if (!existing) throw new NotFoundException('Shift not found');
+    assertSiteAccess(user, existing.siteId);
+
+    const startAt = dto.startAt ? new Date(dto.startAt) : existing.startAt;
+    const endAt = dto.endAt ? new Date(dto.endAt) : existing.endAt;
+    if (Number.isNaN(startAt.getTime()) || Number.isNaN(endAt.getTime())) {
+      throw new BadRequestException({
+        error: 'INVALID_SHIFT_WINDOW',
+        message: 'Shift start and end must be valid dates',
+      });
+    }
+    if (endAt.getTime() <= startAt.getTime()) {
+      throw new BadRequestException({
+        error: 'INVALID_SHIFT_WINDOW',
+        message: 'Shift end must be after its start',
+      });
+    }
+    const hours = (endAt.getTime() - startAt.getTime()) / 3_600_000;
+    if (hours < MIN_SHIFT_HOURS) {
+      throw new BadRequestException({
+        error: 'SHIFT_TOO_SHORT',
+        message: `A shift must be at least ${MIN_SHIFT_HOURS} hour long`,
+      });
+    }
+    if (hours > MAX_SHIFT_HOURS) {
+      throw new BadRequestException({
+        error: 'SHIFT_TOO_LONG',
+        message: `A shift cannot exceed ${MAX_SHIFT_HOURS} hours`,
+      });
+    }
+
+    if (dto.name !== undefined && dto.name.trim().length < 2) {
+      throw new BadRequestException('Shift name is required');
+    }
+
+    if (dto.supervisorId) {
+      const supervisor = await this.prisma.guardProfile.findFirst({
+        where: { id: dto.supervisorId, organizationId: user.organizationId },
+        select: { id: true },
+      });
+      if (!supervisor) {
+        throw new BadRequestException('Supervisor is not in your organization');
+      }
+    }
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      if (dto.supervisorId !== undefined) {
+        await tx.shiftAssignment.updateMany({
+          where: { shiftId: id },
+          data: { supervisorId: dto.supervisorId || null },
+        });
+      }
+      return tx.shift.update({
+        where: { id },
+        data: {
+          ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
+          ...(dto.startAt !== undefined ? { startAt } : {}),
+          ...(dto.endAt !== undefined ? { endAt } : {}),
+          ...(dto.startAt !== undefined || dto.endAt !== undefined
+            ? { durationHours: Math.round(hours) }
+            : {}),
+          ...(dto.instructions !== undefined
+            ? { instructions: dto.instructions }
+            : {}),
+          ...(dto.status !== undefined ? { status: dto.status } : {}),
+          ...(dto.alertnessFrequencyMinutes !== undefined
+            ? { alertnessFrequencyMinutes: dto.alertnessFrequencyMinutes }
+            : {}),
+        },
+        include: {
+          assignments: {
+            include: {
+              guard: { select: { id: true, employeeNumber: true, userId: true } },
+              employee: {
+                select: { id: true, fullName: true, employeeNumber: true },
+              },
+            },
+          },
+        },
+      });
+    });
+
+    await this.audit.record({
+      organizationId: user.organizationId,
+      actorId: user.id,
+      action: 'shift.updated',
+      resourceType: 'Shift',
+      resourceId: id,
+      before: existing,
+      after: updated,
+    });
+
+    return this.toDto(updated);
+  }
+
+  async remove(
+    id: string,
+    user: AuthUser,
+  ): Promise<{ deleted: true; id: string }> {
+    const existing = await this.prisma.shift.findFirst({
+      where: { id, organizationId: user.organizationId },
+    });
+    if (!existing) throw new NotFoundException('Shift not found');
+    assertSiteAccess(user, existing.siteId);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.guardAttendance.updateMany({
+        where: { shiftId: id },
+        data: { shiftId: null },
+      });
+      await tx.shift.delete({ where: { id } });
+    });
+    await this.audit.record({
+      organizationId: user.organizationId,
+      actorId: user.id,
+      action: 'shift.deleted',
+      resourceType: 'Shift',
+      resourceId: id,
+      before: existing,
+    });
+    return { deleted: true, id };
   }
 
   /**
@@ -1036,6 +1167,7 @@ export class ShiftsService {
     status: ShiftResponseDto['status'];
     durationHours?: number | null;
     alertnessFrequencyMinutes?: number | null;
+    instructions?: string | null;
     assignments?: Array<{
       id: string;
       guardId: string | null;
@@ -1060,6 +1192,7 @@ export class ShiftsService {
       status: s.status,
       durationHours: s.durationHours ?? shiftDurationHours(s.startAt, s.endAt),
       alertnessFrequencyMinutes: s.alertnessFrequencyMinutes ?? null,
+      instructions: s.instructions ?? null,
       assignments: (s.assignments ?? []).map((a) => ({
         id: a.id,
         guardId: a.guardId,

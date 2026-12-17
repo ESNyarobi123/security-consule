@@ -127,6 +127,7 @@ export type Shift = {
   /** Marekebisho 2026-11-29 — roster + alertness cadence. */
   durationHours?: number | null;
   alertnessFrequencyMinutes?: number | null;
+  instructions?: string | null;
   assignments?: ShiftAssignmentRow[];
 };
 
@@ -269,7 +270,9 @@ export const createSite = (
 export const updateSite = (
   siteId: string,
   body: {
+    code?: string;
     name?: string;
+    customerId?: string | null;
     address?: string | null;
     isActive?: boolean;
     latitude?: number | null;
@@ -281,6 +284,12 @@ export const updateSite = (
   coreFetch<Site>(`/api/v1/enterprise/sites/${siteId}`, {
     method: 'PATCH',
     body: JSON.stringify(body),
+    token,
+  });
+
+export const deleteSite = (siteId: string, token?: string) =>
+  coreFetch<{ deleted: boolean }>(`/api/v1/enterprise/sites/${siteId}`, {
+    method: 'DELETE',
     token,
   });
 
@@ -428,6 +437,7 @@ export const createGate = (
 export const updateGate = (
   id: string,
   body: {
+    code?: string;
     name?: string;
     gateType?: GateType;
     isActive?: boolean;
@@ -437,6 +447,12 @@ export const updateGate = (
   coreFetch<SiteGate>(`/api/v1/enterprise/gates/${id}`, {
     method: 'PATCH',
     body: JSON.stringify(body),
+    token,
+  });
+
+export const deleteGate = (id: string, token?: string) =>
+  coreFetch<{ deleted: boolean }>(`/api/v1/enterprise/gates/${id}`, {
+    method: 'DELETE',
     token,
   });
 
@@ -467,6 +483,29 @@ export const endDeployment = (id: string, token?: string) =>
     token,
   });
 
+export const updateDeployment = (
+  id: string,
+  body: {
+    guardId?: string;
+    siteId?: string;
+    contractId?: string;
+    startDate?: string;
+    endDate?: string | null;
+  },
+  token?: string,
+) =>
+  coreFetch<Deployment>(`/api/v1/operations/deployments/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(body),
+    token,
+  });
+
+export const deleteDeployment = (id: string, token?: string) =>
+  coreFetch<{ deleted: boolean }>(`/api/v1/operations/deployments/${id}`, {
+    method: 'DELETE',
+    token,
+  });
+
 export const listShifts = (siteId?: string, token?: string) => {
   const q = siteId ? `?siteId=${encodeURIComponent(siteId)}` : '';
   return coreFetch<Shift[]>(`/api/v1/operations/shifts${q}`, { token });
@@ -492,6 +531,31 @@ export const createShift = (
   coreFetch<Shift>('/api/v1/operations/shifts', {
     method: 'POST',
     body: JSON.stringify(body),
+    token,
+  });
+
+export const updateShift = (
+  id: string,
+  body: {
+    name?: string;
+    startAt?: string;
+    endAt?: string;
+    instructions?: string;
+    supervisorId?: string;
+    status?: string;
+    alertnessFrequencyMinutes?: number;
+  },
+  token?: string,
+) =>
+  coreFetch<Shift>(`/api/v1/operations/shifts/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(body),
+    token,
+  });
+
+export const deleteShift = (id: string, token?: string) =>
+  coreFetch<{ deleted: boolean }>(`/api/v1/operations/shifts/${id}`, {
+    method: 'DELETE',
     token,
   });
 
@@ -812,6 +876,23 @@ export const approveOccurrenceEntry = (id: string, token?: string) =>
     token,
   });
 
+export const updateOccurrenceEntry = (
+  id: string,
+  body: { category?: string; description?: string; recordedAt?: string },
+  token?: string,
+) =>
+  coreFetch<OccurrenceEntry>(`/api/v1/occurrence-book/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(body),
+    token,
+  });
+
+export const deleteOccurrenceEntry = (id: string, token?: string) =>
+  coreFetch<{ deleted: boolean }>(`/api/v1/occurrence-book/${id}`, {
+    method: 'DELETE',
+    token,
+  });
+
 /** Full version lineage (accepts current or superseded id). */
 export const getOccurrenceHistory = (id: string, token?: string) =>
   coreFetch<OccurrenceHistoryVersion[]>(
@@ -1055,6 +1136,34 @@ export const updateIncidentStatus = (
     token,
   });
 
+export const updateIncident = (
+  id: string,
+  body: {
+    siteId?: string;
+    category?: string;
+    title?: string;
+    description?: string;
+    severity?: IncidentSeverity;
+    locationDescription?: string;
+    assignedTo?: string | null;
+    occurredAt?: string;
+    actionTaken?: string;
+    resolution?: string;
+  },
+  token?: string,
+) =>
+  coreFetch<Incident>(`/api/v1/incidents/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(body),
+    token,
+  });
+
+export const deleteIncident = (id: string, token?: string) =>
+  coreFetch<{ deleted: boolean }>(`/api/v1/incidents/${id}`, {
+    method: 'DELETE',
+    token,
+  });
+
 export const listIncidentCategoryOptions = (token?: string) =>
   coreFetch<IncidentCategoryOption[]>(
     '/api/v1/incidents/category-options',
@@ -1273,6 +1382,44 @@ export const updateBranchStaffMember = (
     body: JSON.stringify(body),
     token,
   });
+
+export const deleteBranchStaffMember = (id: string, token?: string) =>
+  coreFetch<{ deleted: boolean }>(`/api/v1/operations/branch-staff/${id}`, {
+    method: 'DELETE',
+    token,
+  });
+
+/** Supervisor site visit (self clock-in/out at an assigned site). */
+export type SupervisorAttendance = {
+  id: string;
+  userId: string;
+  employeeId?: string | null;
+  fullName?: string | null;
+  siteId: string;
+  siteCode?: string | null;
+  siteName?: string | null;
+  clockInAt: string;
+  clockOutAt?: string | null;
+  clockInGeofence?: string | null;
+  clockInDistanceM?: number | null;
+  clockOutGeofence?: string | null;
+  clockOutDistanceM?: number | null;
+  remarks?: string | null;
+  duplicate?: boolean;
+};
+
+export const listSupervisorVisits = (
+  params?: { siteId?: string },
+  token?: string,
+) => {
+  const q = params?.siteId
+    ? `?${new URLSearchParams({ siteId: params.siteId })}`
+    : '';
+  return coreFetch<SupervisorAttendance[]>(
+    `/api/v1/attendance/supervisor-visits${q}`,
+    { token },
+  );
+};
 
 export type BranchInspectionRow = {
   id: string;

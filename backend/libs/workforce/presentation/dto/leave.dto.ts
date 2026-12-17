@@ -63,6 +63,35 @@ export class CreateLeaveRequestDto {
   reason!: string;
 }
 
+export class UpdateLeaveRequestDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
+  leaveTypeId?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsDateString()
+  startDate?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsDateString()
+  endDate?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  days?: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MinLength(3)
+  reason?: string;
+}
+
 export class RejectLeaveRequestDto {
   @ApiProperty()
   @IsString()

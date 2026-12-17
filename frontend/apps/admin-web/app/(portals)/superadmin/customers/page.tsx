@@ -4,6 +4,7 @@ import {
   createCustomerContact,
   createCustomerEmployee,
   createCustomerSite,
+  deleteCustomer,
   getCustomer,
   getCustomerEmployeeSites,
   getCustomerOverview,
@@ -1030,6 +1031,28 @@ export default function CustomersPage() {
         isActive: !suspend,
       });
       setDetail(updated);
+      await refresh();
+    } catch (err) {
+      setEditError(formatApiError(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function onDeleteCustomer() {
+    if (!detail) return;
+    if (
+      !window.confirm(
+        `Delete customer ${detail.name}? This only works when it has no contracts, sites, users or invoices.`,
+      )
+    ) {
+      return;
+    }
+    setSaving(true);
+    setEditError(null);
+    try {
+      await deleteCustomer(detail.id);
+      setDetail(null);
       await refresh();
     } catch (err) {
       setEditError(formatApiError(err));
@@ -2155,6 +2178,15 @@ export default function CustomersPage() {
                 >
                   Contract
                 </Link>
+                <button
+                  type="button"
+                  onClick={() => void onDeleteCustomer()}
+                  disabled={saving}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 px-3 py-1.5 text-sm font-medium text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                >
+                  <X className="h-4 w-4" />
+                  Delete
+                </button>
               </div>
             ) : null}
           </aside>

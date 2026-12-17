@@ -258,6 +258,36 @@ export class CreatePettyCashVoucherDto {
   receiptUrl?: string;
 }
 
+export class UpdatePettyCashVoucherDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsNumber()
+  @Min(1)
+  amount?: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MinLength(3)
+  purpose?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  category?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MinLength(2)
+  department?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  receiptUrl?: string;
+}
+
 /** ESS / thin create — fund resolved by service (default active imprest). */
 export class CreateEssPettyCashVoucherDto {
   @ApiProperty()

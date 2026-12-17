@@ -28,6 +28,18 @@ export class CreatePayrollCycleDto {
   customerId?: string;
 }
 
+export class UpdatePayrollCycleDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsDateString()
+  periodStart?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsDateString()
+  periodEnd?: string;
+}
+
 export class MarkPayrollPaidDto {
   @ApiProperty({ example: 'BANK-TXN-20260714-001' })
   @IsString()

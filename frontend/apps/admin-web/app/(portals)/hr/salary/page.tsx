@@ -2,8 +2,10 @@
 
 import {
   createSalaryAssignment,
+  deleteSalaryAssignment,
   listEmployees,
   listSalaryAssignments,
+  updateSalaryAssignment,
   type Employee,
   type SalaryAssignment,
 } from '@pssms/api-client';
@@ -26,6 +28,7 @@ export default function HrSalaryPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
+  const [editTarget, setEditTarget] = useState<SalaryAssignment | null>(null);
   const [query, setQuery] = useState('');
   const [activeOnly, setActiveOnly] = useState(false);
 
@@ -66,6 +69,23 @@ export default function HrSalaryPage() {
     });
   }, [rows, query, activeOnly, employeeName]);
 
+  async function onDelete(row: SalaryAssignment) {
+    if (
+      !window.confirm(
+        `Delete salary assignment for ${employeeName.get(row.employeeId) ?? row.employeeId}?`,
+      )
+    ) {
+      return;
+    }
+    setError(null);
+    try {
+      await deleteSalaryAssignment(row.id);
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
   return (
     <HrShell
       title="Salary assignments"
@@ -104,6 +124,8 @@ export default function HrSalaryPage() {
         rows={filtered}
         loading={loading}
         employeeName={employeeName}
+        onEdit={setEditTarget}
+        onDelete={(r) => void onDelete(r)}
         toolbar={
           <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
             <label className="flex min-w-0 flex-1 items-center gap-2 rounded-lg border border-[#e1dfdd] bg-white px-3 py-2 shadow-sm focus-within:border-[#0078d4] focus-within:ring-1 focus-within:ring-[#0078d4]">
@@ -151,7 +173,130 @@ export default function HrSalaryPage() {
           }}
         />
       ) : null}
+
+      {editTarget ? (
+        <EditSalaryModal
+          assignment={editTarget}
+          employeeLabel={
+            employeeName.get(editTarget.employeeId) ?? editTarget.employeeId
+          }
+          onClose={() => setEditTarget(null)}
+          onSaved={async () => {
+            setEditTarget(null);
+            await refresh();
+          }}
+        />
+      ) : null}
     </HrShell>
+  );
+}
+
+function EditSalaryModal({
+  assignment,
+  employeeLabel,
+  onClose,
+  onSaved,
+}: {
+  assignment: SalaryAssignment;
+  employeeLabel: string;
+  onClose: () => void;
+  onSaved: () => Promise<void>;
+}) {
+  const [basicSalary, setBasicSalary] = useState(String(assignment.basicSalary));
+  const [currency, setCurrency] = useState(assignment.currency);
+  const [hourlyRate, setHourlyRate] = useState(
+    assignment.hourlyRate != null ? String(assignment.hourlyRate) : '',
+  );
+  const [effectiveFrom, setEffectiveFrom] = useState(
+    assignment.effectiveFrom.slice(0, 10),
+  );
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    setSubmitting(true);
+    setError(null);
+    try {
+      await updateSalaryAssignment(assignment.id, {
+        basicSalary: Number(basicSalary),
+        currency: currency.trim() || 'TZS',
+        hourlyRate: hourlyRate.trim() ? Number(hourlyRate) : null,
+        effectiveFrom,
+      });
+      await onSaved();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <Modal
+      title="Edit salary assignment"
+      description={employeeLabel}
+      onClose={onClose}
+    >
+      <form onSubmit={onSubmit} className="space-y-3">
+        <label className="block text-sm font-medium text-[#323130]">
+          Basic salary
+          <input
+            type="number"
+            min={0}
+            step="1"
+            value={basicSalary}
+            onChange={(e) => setBasicSalary(e.target.value)}
+            className={inputCls}
+            required
+          />
+        </label>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="block text-sm font-medium text-[#323130]">
+            Currency
+            <input
+              value={currency}
+              onChange={(e) => setCurrency(e.target.value)}
+              className={inputCls}
+            />
+          </label>
+          <label className="block text-sm font-medium text-[#323130]">
+            Hourly rate (optional)
+            <input
+              type="number"
+              min={0}
+              step="1"
+              value={hourlyRate}
+              onChange={(e) => setHourlyRate(e.target.value)}
+              className={inputCls}
+            />
+          </label>
+        </div>
+        <label className="block text-sm font-medium text-[#323130]">
+          Effective from
+          <input
+            type="date"
+            value={effectiveFrom}
+            onChange={(e) => setEffectiveFrom(e.target.value)}
+            className={inputCls}
+            required
+          />
+        </label>
+        {error ? (
+          <p className="rounded-md bg-rose-50 px-3 py-2 text-sm text-rose-700">
+            {error}
+          </p>
+        ) : null}
+        <div className="flex justify-end gap-2 pt-1">
+          <button type="button" onClick={onClose} className={btnSecondary}>
+            Cancel
+          </button>
+          <button type="submit" className={btnPrimary} disabled={submitting}>
+            {submitting ? 'Saving…' : 'Save changes'}
+          </button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 

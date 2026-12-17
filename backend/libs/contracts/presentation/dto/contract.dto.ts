@@ -174,6 +174,104 @@ export class CreateContractDto {
   siteIds?: string[];
 }
 
+export class UpdateContractDto {
+  @ApiPropertyOptional({ example: 'Manned Guarding — Warehouse A' })
+  @IsOptional()
+  @IsString()
+  title?: string;
+
+  @ApiPropertyOptional({
+    type: [String],
+    enum: CONTRACT_SERVICE_TYPES,
+  })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  @IsIn([...CONTRACT_SERVICE_TYPES], { each: true })
+  serviceTypes?: string[];
+
+  @ApiPropertyOptional({ example: '2026-08-01' })
+  @IsOptional()
+  @IsDateString()
+  startDate?: string;
+
+  @ApiPropertyOptional({ example: '2027-07-31' })
+  @IsOptional()
+  @IsDateString()
+  endDate?: string;
+
+  @ApiPropertyOptional({ example: 4500000 })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  monthlyFee?: number;
+
+  @ApiPropertyOptional({ example: 'TZS', enum: CONTRACT_CURRENCIES })
+  @IsOptional()
+  @IsString()
+  @IsIn([...CONTRACT_CURRENCIES])
+  currency?: string;
+
+  @ApiPropertyOptional({ example: 'NET_30', enum: CONTRACT_PAYMENT_TERMS })
+  @IsOptional()
+  @IsString()
+  @IsIn([...CONTRACT_PAYMENT_TERMS])
+  paymentTerms?: string;
+
+  @ApiPropertyOptional({ example: 12 })
+  @IsOptional()
+  @IsNumber()
+  guardCount?: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  slaTerms?: string;
+
+  @ApiPropertyOptional({ example: 'NEW', enum: CONTRACT_KINDS })
+  @IsOptional()
+  @IsString()
+  @IsIn([...CONTRACT_KINDS])
+  contractKind?: string;
+
+  @ApiPropertyOptional({ example: '2027-05-01' })
+  @IsOptional()
+  @IsDateString()
+  renewalDate?: string;
+
+  @ApiPropertyOptional({ example: 30 })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  noticePeriodDays?: number;
+
+  @ApiPropertyOptional({ example: 'MONTHLY', enum: CONTRACT_INVOICE_FREQUENCIES })
+  @IsOptional()
+  @IsString()
+  @IsIn([...CONTRACT_INVOICE_FREQUENCIES])
+  invoiceFrequency?: string;
+
+  @ApiPropertyOptional({ example: true })
+  @IsOptional()
+  @IsBoolean()
+  vatApplicable?: boolean;
+
+  @ApiPropertyOptional({ example: 'STANDARD', enum: CONTRACT_SLA_LEVELS })
+  @IsOptional()
+  @IsString()
+  @IsIn([...CONTRACT_SLA_LEVELS])
+  slaLevel?: string;
+
+  @ApiPropertyOptional({
+    type: [String],
+    description: 'Replace covered sites (must belong to customer + org)',
+  })
+  @IsOptional()
+  @IsArray()
+  @IsUUID('4', { each: true })
+  siteIds?: string[];
+}
+
 export class ReplaceContractSitesDto {
   @ApiProperty({
     type: [String],

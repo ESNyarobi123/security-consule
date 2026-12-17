@@ -20,6 +20,7 @@ import { AuditService } from '@pssms/audit';
 import {
   CreateDeploymentDto,
   DeploymentResponseDto,
+  UpdateDeploymentDto,
 } from '../presentation/dto/operations.dto';
 
 const DEPLOYABLE_STATUSES: GuardStatus[] = [
@@ -73,7 +74,9 @@ export class DeploymentsService {
       );
     }
     if (guard.deploymentEligible === false) {
-      throw new BadRequestException('Guard is not marked deployment-eligible');
+      throw new BadRequestException(
+        'Guard is not marked deployment-eligible (Guards console → Make deployable)',
+      );
     }
 
     const site = await this.prisma.site.findFirst({
@@ -180,6 +183,178 @@ export class DeploymentsService {
       contractNumber: contract.contractNumber,
       customerId: contract.customerId,
     });
+  }
+
+  async update(
+    id: string,
+    dto: UpdateDeploymentDto,
+    user: AuthUser,
+  ): Promise<DeploymentResponseDto> {
+    const existing = await this.prisma.guardDeployment.findFirst({
+      where: { id, organizationId: user.organizationId },
+    });
+    if (!existing) throw new NotFoundException('Deployment not found');
+    assertSiteAccess(user, existing.siteId);
+
+    const guardId = dto.guardId ?? existing.guardId;
+    if (dto.guardId) {
+      const guard = await this.prisma.guardProfile.findFirst({
+        where: { id: guardId, organizationId: user.organizationId },
+      });
+      if (!guard) throw new NotFoundException('Guard not found in organization');
+      if (!DEPLOYABLE_STATUSES.includes(guard.status)) {
+        throw new BadRequestException(
+          `Guard status ${guard.status} is not deployment-eligible`,
+        );
+      }
+      if (guard.deploymentEligible === false) {
+        throw new BadRequestException(
+          'Guard is not marked deployment-eligible (Guards console → Make deployable)',
+        );
+      }
+      const overlapping = await this.prisma.guardDeployment.findFirst({
+        where: {
+          organizationId: user.organizationId,
+          guardId,
+          status: DeploymentStatus.ACTIVE,
+          id: { not: id },
+        },
+      });
+      if (overlapping) {
+        throw new ConflictException(
+          'Guard already has an ACTIVE deployment; end it before assigning another',
+        );
+      }
+    }
+
+    const siteId = dto.siteId ?? existing.siteId;
+    if (dto.siteId) {
+      const site = await this.prisma.site.findFirst({
+        where: { id: siteId, organizationId: user.organizationId },
+      });
+      if (!site) throw new NotFoundException('Site not found in organization');
+      assertSiteAccess(user, siteId);
+    }
+
+    const contractId = dto.contractId ?? existing.contractId;
+    if (!contractId) {
+      throw new BadRequestException('contractId is required');
+    }
+    let contract: { id: string; customerId: string; contractNumber: string } | null =
+      null;
+    if (dto.contractId || dto.siteId || !existing.contractId) {
+      const found = await this.prisma.contract.findFirst({
+        where: { id: contractId, organizationId: user.organizationId },
+        select: {
+          id: true,
+          customerId: true,
+          contractNumber: true,
+          status: true,
+        },
+      });
+      if (!found) throw new NotFoundException('Contract not found in organization');
+      if (!BILLABLE_CONTRACT_STATUSES.includes(found.status)) {
+        throw new BadRequestException(
+          `Contract ${found.contractNumber} must be APPROVED, ACTIVE, or EXPIRING to deploy (now ${found.status})`,
+        );
+      }
+      const boundSiteCount = await this.prisma.contractSite.count({
+        where: { organizationId: user.organizationId, contractId: found.id },
+      });
+      if (boundSiteCount === 0) {
+        throw new BadRequestException('Contract has no sites; bind sites first');
+      }
+      const siteLink = await this.prisma.contractSite.findFirst({
+        where: {
+          organizationId: user.organizationId,
+          contractId: found.id,
+          siteId,
+        },
+      });
+      if (!siteLink) {
+        throw new BadRequestException(
+          `Site is not covered by contract ${found.contractNumber}; bind the site on the contract first`,
+        );
+      }
+      contract = {
+        id: found.id,
+        customerId: found.customerId,
+        contractNumber: found.contractNumber,
+      };
+    }
+
+    const startDate = dto.startDate
+      ? new Date(dto.startDate)
+      : existing.startDate;
+    const endDate =
+      dto.endDate !== undefined
+        ? dto.endDate
+          ? new Date(dto.endDate)
+          : null
+        : existing.endDate;
+    if (endDate && endDate < startDate) {
+      throw new BadRequestException('endDate must be on or after startDate');
+    }
+
+    const updated = await this.prisma.guardDeployment.update({
+      where: { id },
+      data: {
+        guardId,
+        siteId,
+        contractId,
+        startDate,
+        ...(dto.endDate !== undefined ? { endDate } : {}),
+      },
+    });
+
+    if (dto.guardId) {
+      await this.prisma.guardProfile.updateMany({
+        where: { id: guardId, organizationId: user.organizationId },
+        data: { deploymentEligible: true },
+      });
+    }
+
+    await this.audit.record({
+      organizationId: user.organizationId,
+      actorId: user.id,
+      action: 'deployment.updated',
+      resourceType: 'GuardDeployment',
+      resourceId: id,
+      before: existing,
+      after: updated,
+    });
+
+    const enrichment = contract
+      ? {
+          contractNumber: contract.contractNumber,
+          customerId: contract.customerId,
+        }
+      : undefined;
+    if (enrichment) {
+      return this.toDto(updated, enrichment);
+    }
+    return this.enrichOne(updated);
+  }
+
+  async remove(
+    id: string,
+    user: AuthUser,
+  ): Promise<{ deleted: true; id: string }> {
+    const existing = await this.prisma.guardDeployment.findFirst({
+      where: { id, organizationId: user.organizationId },
+    });
+    if (!existing) throw new NotFoundException('Deployment not found');
+    assertSiteAccess(user, existing.siteId);
+    await this.prisma.guardDeployment.delete({ where: { id } });
+    await this.audit.record({
+      organizationId: user.organizationId,
+      actorId: user.id,
+      action: 'deployment.deleted',
+      resourceType: 'GuardDeployment',
+      resourceId: id,
+      before: existing,
+    });
+    return { deleted: true, id };
   }
 
   async end(

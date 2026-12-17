@@ -113,6 +113,7 @@ export class GatesService {
     assertSiteAccess(user, gate.siteId);
 
     if (
+      dto.code === undefined &&
       dto.name === undefined &&
       dto.gateType === undefined &&
       dto.isActive === undefined
@@ -120,9 +121,26 @@ export class GatesService {
       throw new BadRequestException('No gate fields to update');
     }
 
+    if (dto.code !== undefined) {
+      const code = dto.code.trim();
+      if (code !== gate.code) {
+        const clash = await this.prisma.gate.findFirst({
+          where: {
+            organizationId: user.organizationId,
+            siteId: gate.siteId,
+            code,
+            id: { not: id },
+          },
+          select: { id: true },
+        });
+        if (clash) throw new ConflictException('Gate code already exists for site');
+      }
+    }
+
     const updated = await this.prisma.gate.update({
       where: { id },
       data: {
+        ...(dto.code !== undefined ? { code: dto.code.trim() } : {}),
         ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
         ...(dto.gateType !== undefined
           ? { gateType: dto.gateType as GateType }
@@ -150,6 +168,24 @@ export class GatesService {
       siteCode: site?.code ?? null,
       siteName: site?.name ?? null,
     });
+  }
+
+  async remove(id: string, user: AuthUser): Promise<{ deleted: true; id: string }> {
+    const gate = await this.prisma.gate.findFirst({
+      where: { id, organizationId: user.organizationId },
+    });
+    if (!gate) throw new NotFoundException('Gate not found');
+    assertSiteAccess(user, gate.siteId);
+    await this.prisma.gate.delete({ where: { id } });
+    await this.audit.record({
+      organizationId: user.organizationId,
+      actorId: user.id,
+      action: 'gate.deleted',
+      resourceType: 'Gate',
+      resourceId: id,
+      before: gate,
+    });
+    return { deleted: true, id };
   }
 
   private toDto(

@@ -31,6 +31,34 @@ export class CreateSalaryAssignmentDto {
   effectiveFrom!: string;
 }
 
+export class UpdateSalaryAssignmentDto {
+  @ApiPropertyOptional({ example: 900000 })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  basicSalary?: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  currency?: string;
+
+  @ApiPropertyOptional({ nullable: true })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  hourlyRate?: number | null;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  allowances?: Record<string, number>;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsDateString()
+  effectiveFrom?: string;
+}
+
 export class SalaryAssignmentResponseDto {
   @ApiProperty() id!: string;
   @ApiProperty() organizationId!: string;

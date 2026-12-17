@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   ForbiddenException,
   Get,
   Param,
@@ -32,6 +33,7 @@ import {
   CreateContractDto,
   RejectContractDto,
   ReplaceContractSitesDto,
+  UpdateContractDto,
   UpdateContractStatusDto,
 } from './dto/contract.dto';
 
@@ -105,6 +107,35 @@ export class ContractsController {
   ) {
     const scoped = resolveCustomerScope(user, customerId);
     return this.service.list(user.organizationId, scoped);
+  }
+
+  @Patch(':id')
+  @UseGuards(PermissionsGuard)
+  @RequirePermissions('contracts.manage')
+  @ApiOperation({ summary: 'Edit a contract (terms, dates, fee and covered sites)' })
+  @ApiOkResponse({ type: ContractResponseDto })
+  update(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateContractDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    assertStaff(user);
+    return this.service.update(id, dto, user);
+  }
+
+  @Delete(':id')
+  @UseGuards(PermissionsGuard)
+  @RequirePermissions('contracts.manage')
+  @ApiOperation({
+    summary: 'Delete a contract with no deployments or invoices',
+  })
+  @ApiOkResponse({ description: 'Deleted' })
+  remove(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthUser,
+  ) {
+    assertStaff(user);
+    return this.service.remove(id, user);
   }
 
   @Put(':id/sites')

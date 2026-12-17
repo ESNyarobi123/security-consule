@@ -2,6 +2,7 @@
 
 import {
   createSite,
+  deleteSite,
   listBranches,
   listCustomers,
   listSites,
@@ -282,6 +283,23 @@ function BranchSitesContent() {
         loading={loading}
         branchLabel={branchLabel}
         onEdit={canCreateSite ? (site) => setEditing(site) : undefined}
+        onDelete={
+          canCreateSite
+            ? (site) => {
+                if (
+                  !window.confirm(
+                    `Delete site ${site.code} — ${site.name}? This only works when it has no deployments, shifts, attendance, incidents or contract links.`,
+                  )
+                ) {
+                  return;
+                }
+                setError(null);
+                void deleteSite(site.id)
+                  .then(() => refresh())
+                  .catch((err) => setError(formatApiError(err)));
+              }
+            : undefined
+        }
         toolbar={
           <div className="flex flex-col gap-2.5">
             <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
@@ -409,6 +427,7 @@ function BranchSitesContent() {
       {editing ? (
         <EditSiteModal
           site={editing}
+          customers={customers}
           onClose={() => setEditing(null)}
           onUpdated={async () => {
             setEditing(null);
@@ -641,13 +660,17 @@ function CreateSiteModal({
 
 function EditSiteModal({
   site,
+  customers,
   onClose,
   onUpdated,
 }: {
   site: Site;
+  customers: Customer[];
   onClose: () => void;
   onUpdated: () => Promise<void>;
 }) {
+  const [code, setCode] = useState(site.code);
+  const [customerId, setCustomerId] = useState(site.customerId ?? '');
   const [name, setName] = useState(site.name);
   const [address, setAddress] = useState(site.address ?? '');
   const [isActive, setIsActive] = useState(site.isActive);
@@ -744,7 +767,9 @@ function EditSiteModal({
     setError(null);
     try {
       await updateSite(site.id, {
+        code: code.trim(),
         name: name.trim(),
+        customerId: customerId || null,
         address: address.trim() || null,
         isActive,
         geofenceRadiusM: radiusNum,
@@ -776,6 +801,30 @@ function EditSiteModal({
             {info}
           </p>
         ) : null}
+        <label className="block text-xs font-medium text-[#605e5c]">
+          Code
+          <input
+            className={`${inputCls} mt-1`}
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            required
+          />
+        </label>
+        <label className="block text-xs font-medium text-[#605e5c]">
+          Customer (optional)
+          <select
+            className={`${inputCls} mt-1`}
+            value={customerId}
+            onChange={(e) => setCustomerId(e.target.value)}
+          >
+            <option value="">No customer (internal / facility site)</option>
+            {customers.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.code} — {c.name}
+              </option>
+            ))}
+          </select>
+        </label>
         <label className="block text-xs font-medium text-[#605e5c]">
           Name
           <input

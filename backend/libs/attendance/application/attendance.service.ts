@@ -13,6 +13,7 @@ import {
   type GeofenceEvaluation,
   assertSiteAccess,
   isGuardSelfScoped,
+  resolveSiteIdFilter,
   siteScopeWhere,
 } from '@pssms/shared';
 
@@ -57,7 +58,11 @@ import {
   ClockInDto,
   ClockOutDto,
   LiveLocationItemDto,
+  SupervisorAttendanceResponseDto,
   SupervisorClockInDto,
+  SupervisorMySitesResponseDto,
+  SupervisorSelfClockInDto,
+  SupervisorSelfClockOutDto,
 } from '../presentation/dto/attendance.dto';
 
 /** Staff roles that may approve / supervisor-punch despite also holding GUARD. */
@@ -88,6 +93,373 @@ export class AttendanceService {
     private readonly guards: GuardsService,
     private readonly alertness: AlertnessService,
   ) {}
+
+  /** Roles that may use supervisor self clock-in/out (supervisor app). */
+  private readonly supervisorVisitRoles = new Set([
+    'SUPER_ADMIN',
+    'GENERAL_MANAGER',
+    'OPERATIONS_MANAGER',
+    'REGIONAL_MANAGER',
+    'BRANCH_MANAGER',
+    'SUPERVISOR',
+    'FIELD_OFFICER',
+    'TECHNICAL_MANAGER',
+    'BD_MANAGER',
+    'CONTROL_ROOM',
+    'DEVELOPER',
+  ]);
+
+  private assertSupervisorVisitUser(user: AuthUser): void {
+    if (!user.roles.some((r) => this.supervisorVisitRoles.has(r))) {
+      throw new ForbiddenException({
+        error: 'FORBIDDEN',
+        message: 'Role cannot use supervisor site clock-in',
+      });
+    }
+  }
+
+  private toSupervisorDto(
+    row: {
+      id: string;
+      userId: string;
+      employeeId: string | null;
+      siteId: string;
+      clockInAt: Date;
+      clockOutAt: Date | null;
+      clockInGeofence: string | null;
+      clockInDistanceM: number | null;
+      clockOutGeofence: string | null;
+      clockOutDistanceM: number | null;
+      remarks: string | null;
+    },
+    extras?: {
+      fullName?: string | null;
+      siteCode?: string | null;
+      siteName?: string | null;
+      duplicate?: boolean;
+    },
+  ): SupervisorAttendanceResponseDto {
+    return {
+      id: row.id,
+      userId: row.userId,
+      employeeId: row.employeeId,
+      fullName: extras?.fullName ?? null,
+      siteId: row.siteId,
+      siteCode: extras?.siteCode ?? null,
+      siteName: extras?.siteName ?? null,
+      clockInAt: row.clockInAt,
+      clockOutAt: row.clockOutAt,
+      clockInGeofence: row.clockInGeofence,
+      clockInDistanceM: row.clockInDistanceM,
+      clockOutGeofence: row.clockOutGeofence,
+      clockOutDistanceM: row.clockOutDistanceM,
+      remarks: row.remarks,
+      ...(extras?.duplicate ? { duplicate: true } : {}),
+    };
+  }
+
+  async supervisorSelfClockIn(
+    dto: SupervisorSelfClockInDto,
+    user: AuthUser,
+  ): Promise<SupervisorAttendanceResponseDto> {
+    this.assertSupervisorVisitUser(user);
+
+    if (dto.clientEventId) {
+      const dup = await this.prisma.supervisorAttendance.findUnique({
+        where: { clientEventId: dto.clientEventId },
+      });
+      if (dup) {
+        const site = await this.prisma.site.findFirst({
+          where: { id: dup.siteId, organizationId: user.organizationId },
+          select: { code: true, name: true },
+        });
+        return this.toSupervisorDto(dup, {
+          fullName: user.fullName,
+          siteCode: site?.code ?? null,
+          siteName: site?.name ?? null,
+          duplicate: true,
+        });
+      }
+    }
+
+    const site = await this.prisma.site.findFirst({
+      where: { id: dto.siteId, organizationId: user.organizationId },
+    });
+    if (!site) throw new NotFoundException('Site not found');
+    assertSiteAccess(user, dto.siteId);
+
+    const now = new Date();
+    const open = await this.prisma.supervisorAttendance.findFirst({
+      where: {
+        organizationId: user.organizationId,
+        userId: user.id,
+        siteId: dto.siteId,
+        clockOutAt: null,
+        clockInAt: { gte: new Date(now.getTime() - 16 * 60 * 60_000) },
+      },
+      orderBy: { clockInAt: 'desc' },
+    });
+    if (open) {
+      return this.toSupervisorDto(open, {
+        fullName: user.fullName,
+        siteCode: site.code,
+        siteName: site.name,
+        duplicate: true,
+      });
+    }
+
+    const fence = evaluateGeofence({
+      latitude: dto.gps?.latitude ?? null,
+      longitude: dto.gps?.longitude ?? null,
+      siteLatitude: site.latitude,
+      siteLongitude: site.longitude,
+      radiusM: site.geofenceRadiusM,
+      accuracyM: dto.gps?.accuracyMeters ?? null,
+      gpsSource: dto.gps?.source ?? 'live',
+    });
+    const employee = await this.prisma.employee.findFirst({
+      where: { organizationId: user.organizationId, userId: user.id },
+      select: { id: true },
+    });
+    const created = await this.prisma.supervisorAttendance.create({
+      data: {
+        organizationId: user.organizationId,
+        userId: user.id,
+        employeeId: employee?.id ?? null,
+        siteId: dto.siteId,
+        clockInAt: now,
+        deviceClockInAt: dto.deviceTime ? new Date(dto.deviceTime) : now,
+        serverReceivedAt: now,
+        clockInLatitude: dto.gps?.latitude ?? null,
+        clockInLongitude: dto.gps?.longitude ?? null,
+        clockInDistanceM: fence.distanceM,
+        clockInGeofence: fence.status,
+        clockInAccuracyM: dto.gps?.accuracyMeters ?? null,
+        clockInGpsSource: dto.gps ? dto.gps.source ?? 'live' : 'no_gps',
+        clientEventId: dto.clientEventId,
+        remarks: dto.remarks?.trim() || null,
+      },
+    });
+
+    await this.audit.record({
+      organizationId: user.organizationId,
+      actorId: user.id,
+      action: 'supervisor.visit.clocked-in',
+      resourceType: 'SupervisorAttendance',
+      resourceId: created.id,
+      after: { ...created, geofenceReason: fence.reason },
+    });
+
+    return this.toSupervisorDto(created, {
+      fullName: user.fullName,
+      siteCode: site.code,
+      siteName: site.name,
+    });
+  }
+
+  async supervisorSelfClockOut(
+    dto: SupervisorSelfClockOutDto,
+    user: AuthUser,
+  ): Promise<SupervisorAttendanceResponseDto> {
+    this.assertSupervisorVisitUser(user);
+
+    if (dto.clientEventId) {
+      const dup = await this.prisma.supervisorAttendance.findUnique({
+        where: { clockOutClientEventId: dto.clientEventId },
+      });
+      if (dup) {
+        const site = await this.prisma.site.findFirst({
+          where: { id: dup.siteId, organizationId: user.organizationId },
+          select: { code: true, name: true },
+        });
+        return this.toSupervisorDto(dup, {
+          fullName: user.fullName,
+          siteCode: site?.code ?? null,
+          siteName: site?.name ?? null,
+          duplicate: true,
+        });
+      }
+    }
+
+    const site = await this.prisma.site.findFirst({
+      where: { id: dto.siteId, organizationId: user.organizationId },
+    });
+    if (!site) throw new NotFoundException('Site not found');
+    assertSiteAccess(user, dto.siteId);
+
+    const now = new Date();
+    const open = await this.prisma.supervisorAttendance.findFirst({
+      where: {
+        organizationId: user.organizationId,
+        userId: user.id,
+        siteId: dto.siteId,
+        clockOutAt: null,
+        clockInAt: { gte: new Date(now.getTime() - 16 * 60 * 60_000) },
+      },
+      orderBy: { clockInAt: 'desc' },
+    });
+    if (!open) {
+      throw new BadRequestException({
+        error: 'NO_OPEN_VISIT',
+        message: 'Clock in at this site first',
+      });
+    }
+
+    const fence = evaluateGeofence({
+      latitude: dto.gps?.latitude ?? null,
+      longitude: dto.gps?.longitude ?? null,
+      siteLatitude: site.latitude,
+      siteLongitude: site.longitude,
+      radiusM: site.geofenceRadiusM,
+      accuracyM: dto.gps?.accuracyMeters ?? null,
+      gpsSource: dto.gps?.source ?? 'live',
+    });
+    const remarks = dto.remarks?.trim()
+      ? open.remarks
+        ? `${open.remarks}; ${dto.remarks.trim()}`
+        : dto.remarks.trim()
+      : open.remarks;
+    const updated = await this.prisma.supervisorAttendance.update({
+      where: { id: open.id },
+      data: {
+        clockOutAt: now,
+        deviceClockOutAt: dto.deviceTime ? new Date(dto.deviceTime) : now,
+        clockOutLatitude: dto.gps?.latitude ?? null,
+        clockOutLongitude: dto.gps?.longitude ?? null,
+        clockOutDistanceM: fence.distanceM,
+        clockOutGeofence: fence.status,
+        clockOutAccuracyM: dto.gps?.accuracyMeters ?? null,
+        clockOutGpsSource: dto.gps ? dto.gps.source ?? 'live' : 'no_gps',
+        clockOutClientEventId: dto.clientEventId,
+        remarks,
+      },
+    });
+
+    await this.audit.record({
+      organizationId: user.organizationId,
+      actorId: user.id,
+      action: 'supervisor.visit.clocked-out',
+      resourceType: 'SupervisorAttendance',
+      resourceId: updated.id,
+      before: open,
+      after: { ...updated, geofenceReason: fence.reason },
+    });
+
+    return this.toSupervisorDto(updated, {
+      fullName: user.fullName,
+      siteCode: site.code,
+      siteName: site.name,
+    });
+  }
+
+  async listMySupervisorSites(
+    user: AuthUser,
+  ): Promise<SupervisorMySitesResponseDto> {
+    this.assertSupervisorVisitUser(user);
+    const siteFilter = resolveSiteIdFilter(user);
+    const sites = await this.prisma.site.findMany({
+      where: {
+        organizationId: user.organizationId,
+        isActive: true,
+        ...(siteFilter !== null ? { id: { in: siteFilter } } : {}),
+      },
+      orderBy: { code: 'asc' },
+      select: {
+        id: true,
+        code: true,
+        name: true,
+        latitude: true,
+        longitude: true,
+        geofenceRadiusM: true,
+      },
+    });
+
+    const now = new Date();
+    const cutoff = new Date(now.getTime() - 16 * 60 * 60_000);
+    const todayStart = new Date(now);
+    todayStart.setHours(0, 0, 0, 0);
+    const [openRows, todayRows] = await Promise.all([
+      this.prisma.supervisorAttendance.findMany({
+        where: {
+          organizationId: user.organizationId,
+          userId: user.id,
+          clockOutAt: null,
+          clockInAt: { gte: cutoff },
+        },
+        orderBy: { clockInAt: 'desc' },
+      }),
+      this.prisma.supervisorAttendance.findMany({
+        where: {
+          organizationId: user.organizationId,
+          userId: user.id,
+          clockInAt: { gte: todayStart },
+        },
+        select: { siteId: true },
+      }),
+    ]);
+    const openBySite = new Map<string, (typeof openRows)[number]>();
+    for (const row of openRows) {
+      if (!openBySite.has(row.siteId)) openBySite.set(row.siteId, row);
+    }
+    const countBySite = new Map<string, number>();
+    for (const row of todayRows) {
+      countBySite.set(row.siteId, (countBySite.get(row.siteId) ?? 0) + 1);
+    }
+
+    return {
+      sites: sites.map((s) => {
+        const open = openBySite.get(s.id);
+        return {
+          id: s.id,
+          code: s.code,
+          name: s.name,
+          latitude: s.latitude,
+          longitude: s.longitude,
+          geofenceRadiusM: s.geofenceRadiusM,
+          openAttendanceId: open?.id ?? null,
+          clockInAt: open?.clockInAt ?? null,
+          todayVisits: countBySite.get(s.id) ?? 0,
+        };
+      }),
+    };
+  }
+
+  async listSupervisorVisits(
+    user: AuthUser,
+    siteId?: string,
+  ): Promise<SupervisorAttendanceResponseDto[]> {
+    const rows = await this.prisma.supervisorAttendance.findMany({
+      where: {
+        organizationId: user.organizationId,
+        ...siteScopeWhere(user, siteId),
+      },
+      orderBy: { clockInAt: 'desc' },
+      take: 100,
+    });
+    if (rows.length === 0) return [];
+    const siteIds = [...new Set(rows.map((r) => r.siteId))];
+    const userIds = [...new Set(rows.map((r) => r.userId))];
+    const [sites, users] = await Promise.all([
+      this.prisma.site.findMany({
+        where: { organizationId: user.organizationId, id: { in: siteIds } },
+        select: { id: true, code: true, name: true },
+      }),
+      this.prisma.user.findMany({
+        where: { organizationId: user.organizationId, id: { in: userIds } },
+        select: { id: true, fullName: true },
+      }),
+    ]);
+    const siteMap = new Map(sites.map((s) => [s.id, s]));
+    const userMap = new Map(users.map((u) => [u.id, u.fullName]));
+    return rows.map((r) => {
+      const site = siteMap.get(r.siteId);
+      return this.toSupervisorDto(r, {
+        fullName: userMap.get(r.userId) ?? null,
+        siteCode: site?.code ?? null,
+        siteName: site?.name ?? null,
+      });
+    });
+  }
 
   /**
    * Approve + supervisor punch require a positive supervise role allowlist

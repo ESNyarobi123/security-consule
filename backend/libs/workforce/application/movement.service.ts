@@ -19,6 +19,7 @@ import {
   CreateEmployeeMovementDto,
   EmployeeMovementResponseDto,
   RejectEmployeeMovementDto,
+  UpdateEmployeeMovementDto,
 } from '../presentation/dto/movement.dto';
 
 @Injectable()
@@ -246,6 +247,84 @@ export class MovementService {
     });
 
     return this.toDto(updated);
+  }
+
+  async update(
+    id: string,
+    dto: UpdateEmployeeMovementDto,
+    user: AuthUser,
+  ): Promise<EmployeeMovementResponseDto> {
+    const existing = await this.prisma.employeeMovement.findFirst({
+      where: { id, organizationId: user.organizationId },
+    });
+    if (!existing) throw new NotFoundException('Employee movement not found');
+    if (existing.status !== MovementStatus.PENDING) {
+      throw new BadRequestException('Only pending movements can be edited');
+    }
+
+    const nextType = dto.type ?? existing.type;
+    const nextToDepartment =
+      dto.toDepartment !== undefined
+        ? dto.toDepartment
+        : existing.toDepartment;
+    if (
+      (nextType === MovementType.TRANSFER ||
+        nextType === MovementType.PROMOTION) &&
+      !nextToDepartment?.trim()
+    ) {
+      throw new BadRequestException(
+        'toDepartment is required for TRANSFER and PROMOTION',
+      );
+    }
+
+    const updated = await this.prisma.employeeMovement.update({
+      where: { id },
+      data: {
+        ...(dto.type !== undefined ? { type: dto.type } : {}),
+        ...(dto.fromDepartment !== undefined
+          ? { fromDepartment: dto.fromDepartment }
+          : {}),
+        ...(dto.toDepartment !== undefined
+          ? { toDepartment: dto.toDepartment }
+          : {}),
+        ...(dto.effectiveDate !== undefined
+          ? { effectiveDate: new Date(dto.effectiveDate) }
+          : {}),
+        ...(dto.reason !== undefined ? { reason: dto.reason } : {}),
+      },
+    });
+
+    await this.audit.record({
+      organizationId: user.organizationId,
+      actorId: user.id,
+      action: 'movement.updated',
+      resourceType: 'EmployeeMovement',
+      resourceId: id,
+      before: existing,
+      after: updated,
+    });
+
+    return this.toDto(updated);
+  }
+
+  async remove(
+    id: string,
+    user: AuthUser,
+  ): Promise<{ deleted: true; id: string }> {
+    const existing = await this.prisma.employeeMovement.findFirst({
+      where: { id, organizationId: user.organizationId },
+    });
+    if (!existing) throw new NotFoundException('Employee movement not found');
+    await this.prisma.employeeMovement.delete({ where: { id } });
+    await this.audit.record({
+      organizationId: user.organizationId,
+      actorId: user.id,
+      action: 'movement.deleted',
+      resourceType: 'EmployeeMovement',
+      resourceId: id,
+      before: existing,
+    });
+    return { deleted: true, id };
   }
 
   async list(

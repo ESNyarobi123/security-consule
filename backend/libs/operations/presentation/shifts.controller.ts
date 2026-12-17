@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import {
   ApiBearerAuth,
   ApiCreatedResponse,
@@ -20,6 +20,7 @@ import {
   MonthRosterResultDto,
   ReplaceShiftAssignmentDto,
   ShiftResponseDto,
+  UpdateShiftDto,
 } from './dto/operations.dto';
 
 @ApiTags('Operations')
@@ -63,6 +64,24 @@ export class ShiftsController {
   @ApiOkResponse({ type: [ShiftResponseDto] })
   list(@CurrentUser() user: AuthUser, @Query('siteId') siteId?: string) {
     return this.service.list(user.organizationId, user, siteId);
+  }
+
+  @Patch(':id')
+  @ApiOperation({ summary: 'Update shift window, name, instructions or alerts' })
+  @ApiOkResponse({ type: ShiftResponseDto })
+  update(
+    @Param('id') id: string,
+    @Body() dto: UpdateShiftDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.service.update(id, dto, user);
+  }
+
+  @Delete(':id')
+  @ApiOperation({ summary: 'Delete shift (cascades its assignments)' })
+  @ApiOkResponse({ description: 'Deleted' })
+  remove(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.service.remove(id, user);
   }
 
   @Post(':id/assignments/:assignmentId/confirm')

@@ -4,12 +4,14 @@ import {
   approveOccurrenceEntry,
   correctOccurrenceEntry,
   createOccurrenceEntry,
+  deleteOccurrenceEntry,
   getDocumentDownloadUrl,
   getOccurrenceHistory,
   listDocuments,
   listEobCategoryOptions,
   listOccurrenceEntries,
   listSites,
+  updateOccurrenceEntry,
   uploadDocument,
   type DocumentObject,
   type EobCategoryOption,
@@ -81,6 +83,7 @@ export default function BranchEobPage() {
   const [approvingId, setApprovingId] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [correctRow, setCorrectRow] = useState<OccurrenceEntry | null>(null);
+  const [editRow, setEditRow] = useState<OccurrenceEntry | null>(null);
   const [historyRow, setHistoryRow] = useState<OccurrenceEntry | null>(null);
   const [attachRow, setAttachRow] = useState<OccurrenceEntry | null>(null);
   const sessionUser = useMemo(() => getSessionUser(), []);
@@ -119,6 +122,26 @@ export default function BranchEobPage() {
     setActionError(null);
     try {
       await approveOccurrenceEntry(row.id);
+      await refresh();
+    } catch (err) {
+      setActionError(formatApiError(err));
+    } finally {
+      setApprovingId(null);
+    }
+  }
+
+  async function onDeleteEntry(row: OccurrenceEntry) {
+    if (
+      !window.confirm(
+        `Delete occurrence entry “${row.category}” at ${siteLabel(row)}? This removes it and any correction versions.`,
+      )
+    ) {
+      return;
+    }
+    setApprovingId(row.id);
+    setActionError(null);
+    try {
+      await deleteOccurrenceEntry(row.id);
       await refresh();
     } catch (err) {
       setActionError(formatApiError(err));
@@ -302,6 +325,21 @@ export default function BranchEobPage() {
                       >
                         Correct
                       </button>
+                      <button
+                        type="button"
+                        className="text-xs font-medium text-[#0078d4] hover:underline"
+                        onClick={() => setEditRow(r)}
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        className="text-xs font-medium text-rose-600 hover:underline disabled:opacity-50"
+                        disabled={approvingId === r.id}
+                        onClick={() => void onDeleteEntry(r)}
+                      >
+                        Delete
+                      </button>
                       {needsApprove ? (
                         isOwnOfficer ? (
                           <span className="text-[11px] text-[#a19f9d]">
@@ -336,6 +374,18 @@ export default function BranchEobPage() {
           onClose={() => setCreateOpen(false)}
           onCreated={async () => {
             setCreateOpen(false);
+            await refresh();
+          }}
+        />
+      ) : null}
+
+      {editRow ? (
+        <EditEobModal
+          entry={editRow}
+          categories={categories}
+          onClose={() => setEditRow(null)}
+          onSaved={async () => {
+            setEditRow(null);
             await refresh();
           }}
         />
@@ -513,6 +563,103 @@ function AttachmentsEobModal({
           </button>
         </div>
       </div>
+    </Modal>
+  );
+}
+
+function EditEobModal({
+  entry,
+  categories,
+  onClose,
+  onSaved,
+}: {
+  entry: OccurrenceEntry;
+  categories: EobCategoryOption[];
+  onClose: () => void;
+  onSaved: () => Promise<void>;
+}) {
+  const [category, setCategory] = useState(entry.category);
+  const [description, setDescription] = useState(entry.description);
+  const [recordedAt, setRecordedAt] = useState(
+    toLocalInput(new Date(entry.recordedAt)),
+  );
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    setError(null);
+    try {
+      await updateOccurrenceEntry(entry.id, {
+        category,
+        description: description.trim(),
+        recordedAt: new Date(recordedAt).toISOString(),
+      });
+      await onSaved();
+    } catch (err) {
+      setError(formatApiError(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Modal
+      title="Edit occurrence entry"
+      description="Edits the current version in place."
+      onClose={onClose}
+    >
+      <form onSubmit={onSubmit} className="space-y-3">
+        {error ? (
+          <p className="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+            {error}
+          </p>
+        ) : null}
+        <label className="block text-xs font-medium text-[#605e5c]">
+          Category
+          <select
+            className={`${inputCls} mt-1`}
+            value={category}
+            onChange={(e) => setCategory(e.target.value)}
+            required
+          >
+            {categories.map((c) => (
+              <option key={c.value} value={c.value}>
+                {c.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="block text-xs font-medium text-[#605e5c]">
+          Recorded at
+          <input
+            type="datetime-local"
+            className={`${inputCls} mt-1`}
+            value={recordedAt}
+            onChange={(e) => setRecordedAt(e.target.value)}
+            required
+          />
+        </label>
+        <label className="block text-xs font-medium text-[#605e5c]">
+          Description
+          <textarea
+            className={`${inputCls} mt-1 min-h-[100px]`}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            minLength={10}
+            required
+          />
+        </label>
+        <div className="flex justify-end gap-2 pt-1">
+          <button type="button" className={btnSecondary} onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" className={btnPrimary} disabled={saving}>
+            {saving ? 'Saving…' : 'Save changes'}
+          </button>
+        </div>
+      </form>
     </Modal>
   );
 }

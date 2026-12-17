@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   Patch,
@@ -28,6 +29,7 @@ import {
   IncidentCategoryOptionDto,
   IncidentOfficerOptionDto,
   IncidentResponseDto,
+  UpdateIncidentDto,
   UpdateIncidentStatusDto,
 } from './dto/incident.dto';
 
@@ -68,6 +70,24 @@ export class IncidentsController {
   @ApiQuery({ name: 'siteId', required: false })
   list(@CurrentUser() user: AuthUser, @Query('siteId') siteId?: string) {
     return this.service.list(user.organizationId, user, siteId);
+  }
+
+  @Patch(':id')
+  @ApiOperation({ summary: 'Edit incident details (not CLOSED records)' })
+  @ApiOkResponse({ type: IncidentResponseDto })
+  update(
+    @Param('id') id: string,
+    @Body() dto: UpdateIncidentDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.service.update(id, dto, user);
+  }
+
+  @Delete(':id')
+  @ApiOperation({ summary: 'Delete incident' })
+  @ApiOkResponse({ description: 'Deleted' })
+  remove(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.service.remove(id, user);
   }
 
   @Patch(':id/status')

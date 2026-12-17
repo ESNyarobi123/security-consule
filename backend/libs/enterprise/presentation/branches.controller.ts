@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
 import {
   ApiBearerAuth,
   ApiCreatedResponse,
@@ -50,7 +50,7 @@ export class BranchesController {
 
   @Patch(':id')
   @RequirePermissions('enterprise.manage')
-  @ApiOperation({ summary: 'Update branch name/region or deactivate' })
+  @ApiOperation({ summary: 'Update branch code/name/region or deactivate' })
   @ApiOkResponse({ type: BranchResponseDto })
   update(
     @Param('id') id: string,
@@ -58,5 +58,15 @@ export class BranchesController {
     @CurrentUser() user: AuthUser,
   ) {
     return this.service.update(id, dto, user);
+  }
+
+  @Delete(':id')
+  @RequirePermissions('enterprise.manage')
+  @ApiOperation({
+    summary: 'Delete a branch that has no sites, employees or departments',
+  })
+  @ApiOkResponse({ description: 'Deleted' })
+  remove(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.service.remove(id, user);
   }
 }

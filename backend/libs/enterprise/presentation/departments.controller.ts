@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
 import {
   ApiBearerAuth,
   ApiCreatedResponse,
@@ -49,7 +49,7 @@ export class DepartmentsController {
 
   @Patch(':id')
   @RequirePermissions('enterprise.manage')
-  @ApiOperation({ summary: 'Update department name or deactivate' })
+  @ApiOperation({ summary: 'Update department code/name/branch or deactivate' })
   @ApiOkResponse({ type: DepartmentResponseDto })
   update(
     @Param('id') id: string,
@@ -57,5 +57,13 @@ export class DepartmentsController {
     @CurrentUser() user: AuthUser,
   ) {
     return this.service.update(id, dto, user);
+  }
+
+  @Delete(':id')
+  @RequirePermissions('enterprise.manage')
+  @ApiOperation({ summary: 'Delete department' })
+  @ApiOkResponse({ description: 'Deleted' })
+  remove(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.service.remove(id, user);
   }
 }

@@ -2,6 +2,7 @@
 
 import {
   createDisciplineCase,
+  deleteDisciplineCase,
   listDisciplineCases,
   listEmployees,
   updateDisciplineCase,
@@ -38,6 +39,7 @@ export default function HrDisciplinePage() {
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [closeTarget, setCloseTarget] = useState<DisciplineCase | null>(null);
+  const [editTarget, setEditTarget] = useState<DisciplineCase | null>(null);
   const [query, setQuery] = useState('');
 
   const refresh = useCallback(async () => {
@@ -80,6 +82,23 @@ export default function HrDisciplinePage() {
     });
   }, [rows, query, employeeName]);
 
+  async function onDelete(c: DisciplineCase) {
+    if (
+      !window.confirm(
+        `Delete discipline case “${c.category}” for ${employeeName.get(c.employeeId) ?? c.employeeId}?`,
+      )
+    ) {
+      return;
+    }
+    setError(null);
+    try {
+      await deleteDisciplineCase(c.id);
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
   return (
     <HrShell
       title="Discipline"
@@ -119,6 +138,8 @@ export default function HrDisciplinePage() {
         loading={loading}
         employeeName={employeeName}
         onClose={setCloseTarget}
+        onEdit={setEditTarget}
+        onDelete={(c) => void onDelete(c)}
         toolbar={
           <label className="flex min-w-0 items-center gap-2 rounded-lg border border-[#e1dfdd] bg-white px-3 py-2 shadow-sm focus-within:border-[#0078d4] focus-within:ring-1 focus-within:ring-[#0078d4]">
             <Search className="h-4 w-4 shrink-0 text-[#8a8886]" />
@@ -149,6 +170,20 @@ export default function HrDisciplinePage() {
           onClose={() => setOpen(false)}
           onCreated={async () => {
             setOpen(false);
+            await refresh();
+          }}
+        />
+      ) : null}
+
+      {editTarget ? (
+        <EditDisciplineModal
+          caseItem={editTarget}
+          employeeName={
+            employeeName.get(editTarget.employeeId) ?? editTarget.employeeId
+          }
+          onClose={() => setEditTarget(null)}
+          onSaved={async () => {
+            setEditTarget(null);
             await refresh();
           }}
         />
@@ -302,6 +337,129 @@ function CreateDisciplineModal({
             disabled={submitting || employees.length === 0}
           >
             {submitting ? 'Saving…' : 'Open case'}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function EditDisciplineModal({
+  caseItem,
+  employeeName,
+  onClose,
+  onSaved,
+}: {
+  caseItem: DisciplineCase;
+  employeeName: string;
+  onClose: () => void;
+  onSaved: () => Promise<void>;
+}) {
+  const [incidentDate, setIncidentDate] = useState(
+    caseItem.incidentDate.slice(0, 10),
+  );
+  const [category, setCategory] = useState(caseItem.category);
+  const [severity, setSeverity] = useState<DisciplineSeverity>(
+    (caseItem.severity as DisciplineSeverity) || 'MEDIUM',
+  );
+  const [description, setDescription] = useState(caseItem.description);
+  const [outcome, setOutcome] = useState(caseItem.outcome ?? '');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    setSubmitting(true);
+    setError(null);
+    try {
+      await updateDisciplineCase(caseItem.id, {
+        incidentDate,
+        category: category.trim(),
+        severity,
+        description: description.trim(),
+        outcome: outcome.trim(),
+      });
+      await onSaved();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <Modal
+      title="Edit discipline case"
+      description={employeeName}
+      onClose={onClose}
+      size="lg"
+    >
+      <form onSubmit={onSubmit} className="space-y-3">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="block text-sm font-medium text-[#323130]">
+            Incident date
+            <input
+              type="date"
+              value={incidentDate}
+              onChange={(e) => setIncidentDate(e.target.value)}
+              className={inputCls}
+              required
+            />
+          </label>
+          <label className="block text-sm font-medium text-[#323130]">
+            Category
+            <input
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+              className={inputCls}
+              required
+            />
+          </label>
+          <label className="block text-sm font-medium text-[#323130]">
+            Severity
+            <select
+              value={severity}
+              onChange={(e) =>
+                setSeverity(e.target.value as DisciplineSeverity)
+              }
+              className={inputCls}
+            >
+              {SEVERITIES.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <label className="block text-sm font-medium text-[#323130]">
+          Description
+          <textarea
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            className={`${inputCls} min-h-[88px]`}
+            required
+          />
+        </label>
+        <label className="block text-sm font-medium text-[#323130]">
+          Outcome
+          <textarea
+            value={outcome}
+            onChange={(e) => setOutcome(e.target.value)}
+            className={`${inputCls} min-h-[72px]`}
+          />
+        </label>
+        {error ? (
+          <p className="rounded-md bg-rose-50 px-3 py-2 text-sm text-rose-700">
+            {error}
+          </p>
+        ) : null}
+        <div className="flex justify-end gap-2 pt-1">
+          <button type="button" onClick={onClose} className={btnSecondary}>
+            Cancel
+          </button>
+          <button type="submit" className={btnPrimary} disabled={submitting}>
+            {submitting ? 'Saving…' : 'Save changes'}
           </button>
         </div>
       </form>

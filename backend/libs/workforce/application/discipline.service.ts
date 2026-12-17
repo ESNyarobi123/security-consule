@@ -66,6 +66,12 @@ export class DisciplineService {
     const row = await this.prisma.disciplineCase.update({
       where: { id },
       data: {
+        ...(dto.incidentDate !== undefined
+          ? { incidentDate: new Date(dto.incidentDate) }
+          : {}),
+        ...(dto.category !== undefined
+          ? { category: dto.category.trim() }
+          : {}),
         ...(dto.status !== undefined ? { status: dto.status } : {}),
         ...(dto.outcome !== undefined ? { outcome: dto.outcome } : {}),
         ...(dto.severity !== undefined ? { severity: dto.severity } : {}),
@@ -86,6 +92,23 @@ export class DisciplineService {
     });
 
     return this.toDto(row);
+  }
+
+  async remove(
+    id: string,
+    user: AuthUser,
+  ): Promise<{ deleted: true; id: string }> {
+    const existing = await this.findOrThrow(id, user.organizationId);
+    await this.prisma.disciplineCase.delete({ where: { id } });
+    await this.audit.record({
+      organizationId: user.organizationId,
+      actorId: user.id,
+      action: 'discipline.deleted',
+      resourceType: 'DisciplineCase',
+      resourceId: id,
+      before: existing,
+    });
+    return { deleted: true, id };
   }
 
   async list(

@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   Patch,
@@ -34,6 +35,7 @@ import {
   SetUserAccessDto,
   SetUserRolesDto,
   SuspendUserDto,
+  UpdateUserDto,
   UserAccessResponseDto,
   UserResponseDto,
 } from './dto/user.dto';
@@ -61,6 +63,28 @@ export class UsersController {
   @ApiOkResponse({ type: [UserResponseDto] })
   list(@CurrentUser() user: AuthUser) {
     return this.usersService.list(user.organizationId);
+  }
+
+  @Patch(':id')
+  @ApiOperation({
+    summary: 'Edit user profile (name, email, phone)',
+  })
+  @ApiOkResponse({ type: UserResponseDto })
+  update(
+    @Param('id') id: string,
+    @Body() dto: UpdateUserDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.usersService.update(id, dto, user);
+  }
+
+  @Delete(':id')
+  @ApiOperation({
+    summary: 'Delete a user account (cannot delete self or last SUPER_ADMIN)',
+  })
+  @ApiOkResponse({ description: 'Deleted' })
+  remove(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.usersService.remove(id, user);
   }
 
   @Get('password-policy')

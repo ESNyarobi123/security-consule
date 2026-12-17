@@ -157,6 +157,8 @@ export function PayrollCycleRoster({
   busyId,
   onOpenPayslips,
   onAction,
+  onEditCycle,
+  onDeleteCycle,
   toolbar,
   empty,
 }: {
@@ -169,6 +171,8 @@ export function PayrollCycleRoster({
     cycle: PayrollCycle,
     action: 'generate' | 'submit' | 'approve' | 'pay',
   ) => void;
+  onEditCycle?: (cycle: PayrollCycle) => void;
+  onDeleteCycle?: (cycle: PayrollCycle) => void;
   toolbar?: ReactNode;
   empty?: ReactNode;
 }) {
@@ -221,6 +225,8 @@ export function PayrollCycleRoster({
                   selected={selected}
                   onOpenPayslips={onOpenPayslips}
                   onAction={onAction}
+                  onEditCycle={onEditCycle}
+                  onDeleteCycle={onDeleteCycle}
                 />
               </div>
 
@@ -258,6 +264,8 @@ export function PayrollCycleRoster({
                     selected={selected}
                     onOpenPayslips={onOpenPayslips}
                     onAction={onAction}
+                    onEditCycle={onEditCycle}
+                    onDeleteCycle={onDeleteCycle}
                   />
                 </div>
               </div>
@@ -275,6 +283,8 @@ function CycleActions({
   selected,
   onOpenPayslips,
   onAction,
+  onEditCycle,
+  onDeleteCycle,
 }: {
   cycle: PayrollCycle;
   busy?: boolean;
@@ -284,6 +294,8 @@ function CycleActions({
     cycle: PayrollCycle,
     action: 'generate' | 'submit' | 'approve' | 'pay',
   ) => void;
+  onEditCycle?: (cycle: PayrollCycle) => void;
+  onDeleteCycle?: (cycle: PayrollCycle) => void;
 }) {
   const s = cycle.status;
   return (
@@ -344,6 +356,26 @@ function CycleActions({
         >
           <Wallet className="h-3 w-3" />
           Mark paid
+        </button>
+      ) : null}
+      {onEditCycle && (s === 'DRAFT' || s === 'CALCULATED') ? (
+        <button
+          type="button"
+          disabled={busy}
+          className="inline-flex items-center gap-1 rounded-md border border-[#e1dfdd] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#323130] shadow-sm hover:border-[#0078d4]/50 hover:text-[#0078d4]"
+          onClick={() => onEditCycle(cycle)}
+        >
+          Edit
+        </button>
+      ) : null}
+      {onDeleteCycle && s !== 'APPROVED' && s !== 'PAID' ? (
+        <button
+          type="button"
+          disabled={busy}
+          className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-rose-700 shadow-sm hover:bg-rose-50"
+          onClick={() => onDeleteCycle(cycle)}
+        >
+          Delete
         </button>
       ) : null}
     </>

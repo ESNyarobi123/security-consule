@@ -729,6 +729,12 @@ export const updateCustomer = (
     token,
   });
 
+export const deleteCustomer = (id: string, token?: string) =>
+  coreFetch<{ deleted: boolean; id: string }>(`/api/v1/customers/${id}`, {
+    method: 'DELETE',
+    token,
+  });
+
 export type CustomerPortalUser = {
   id: string;
   email: string;
@@ -875,6 +881,23 @@ export const replaceContractSites = (
   coreFetch<Contract>(`/api/v1/contracts/${id}/sites`, {
     method: 'PUT',
     body: JSON.stringify({ siteIds }),
+    token,
+  });
+
+export const updateContract = (
+  id: string,
+  body: Partial<CreateContractBody>,
+  token?: string,
+) =>
+  coreFetch<Contract>(`/api/v1/contracts/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(body),
+    token,
+  });
+
+export const deleteContract = (id: string, token?: string) =>
+  coreFetch<{ deleted: boolean; id: string }>(`/api/v1/contracts/${id}`, {
+    method: 'DELETE',
     token,
   });
 
@@ -1286,12 +1309,25 @@ export const createBranch = (
 
 export const updateBranch = (
   id: string,
-  body: { name?: string; region?: string; isActive?: boolean },
+  body: {
+    code?: string;
+    name?: string;
+    region?: string;
+    phone?: string;
+    address?: string;
+    isActive?: boolean;
+  },
   token?: string,
 ) =>
   coreFetch<Branch>(`/api/v1/enterprise/branches/${id}`, {
     method: 'PATCH',
     body: JSON.stringify(body),
+    token,
+  });
+
+export const deleteBranch = (id: string, token?: string) =>
+  coreFetch<{ deleted: boolean }>(`/api/v1/enterprise/branches/${id}`, {
+    method: 'DELETE',
     token,
   });
 
@@ -1319,12 +1355,18 @@ export const createDepartment = (
 
 export const updateDepartment = (
   id: string,
-  body: { name?: string; isActive?: boolean },
+  body: { code?: string; name?: string; branchId?: string | null; isActive?: boolean },
   token?: string,
 ) =>
   coreFetch<Department>(`/api/v1/enterprise/departments/${id}`, {
     method: 'PATCH',
     body: JSON.stringify(body),
+    token,
+  });
+
+export const deleteDepartment = (id: string, token?: string) =>
+  coreFetch<{ deleted: boolean }>(`/api/v1/enterprise/departments/${id}`, {
+    method: 'DELETE',
     token,
   });
 
@@ -1338,6 +1380,16 @@ export type OrganizationProfile = {
 
 export const getOrganization = (token?: string) =>
   coreFetch<OrganizationProfile>('/api/v1/enterprise/organization', { token });
+
+export const updateOrganization = (
+  body: { name?: string; tin?: string; phone?: string; email?: string; address?: string },
+  token?: string,
+) =>
+  coreFetch<OrganizationProfile>('/api/v1/enterprise/organization', {
+    method: 'PATCH',
+    body: JSON.stringify(body),
+    token,
+  });
 
 // ── Identity / Users (Module 5 · Super Admin) ──
 export type AdminUser = {
@@ -1399,6 +1451,23 @@ export const createUser = (body: CreateAdminUserBody, token?: string) =>
   coreFetch<AdminUser>('/api/v1/users', {
     method: 'POST',
     body: JSON.stringify(body),
+    token,
+  });
+
+export const updateUser = (
+  id: string,
+  body: { fullName?: string; email?: string; phone?: string },
+  token?: string,
+) =>
+  coreFetch<AdminUser>(`/api/v1/users/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(body),
+    token,
+  });
+
+export const deleteUser = (id: string, token?: string) =>
+  coreFetch<{ deleted: boolean; id: string }>(`/api/v1/users/${id}`, {
+    method: 'DELETE',
     token,
   });
 
@@ -2007,6 +2076,23 @@ export const createPayrollCycle = (
   coreFetch<PayrollCycle>('/api/v1/payroll/cycles', {
     method: 'POST',
     body: JSON.stringify(body),
+    token,
+  });
+
+export const updatePayrollCycle = (
+  id: string,
+  body: { periodStart?: string; periodEnd?: string },
+  token?: string,
+) =>
+  coreFetch<PayrollCycle>(`/api/v1/payroll/cycles/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(body),
+    token,
+  });
+
+export const deletePayrollCycle = (id: string, token?: string) =>
+  coreFetch<{ deleted: boolean; id: string }>(`/api/v1/payroll/cycles/${id}`, {
+    method: 'DELETE',
     token,
   });
 

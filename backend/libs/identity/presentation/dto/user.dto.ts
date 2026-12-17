@@ -37,6 +37,23 @@ export class CreateUserDto {
   roleCodes!: string[];
 }
 
+export class UpdateUserDto {
+  @ApiPropertyOptional({ example: 'HR Officer' })
+  @IsOptional()
+  @IsString()
+  fullName?: string;
+
+  @ApiPropertyOptional({ example: 'hr.officer@highlink.co.tz' })
+  @IsOptional()
+  @IsEmail()
+  email?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  phone?: string;
+}
+
 export class SuspendUserDto {
   @ApiPropertyOptional({ example: 'Policy violation — pending investigation' })
   @IsOptional()

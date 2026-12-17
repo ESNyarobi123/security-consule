@@ -61,6 +61,18 @@ export class CreateEmployeeDto {
 export class UpdateEmployeeDto {
   @ApiPropertyOptional()
   @IsOptional()
+  @IsString()
+  @MinLength(2)
+  employeeNumber?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MinLength(2)
+  fullName?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
   @IsEmail()
   email?: string;
 
@@ -84,6 +96,16 @@ export class UpdateEmployeeDto {
   @IsEnum(EmploymentType)
   employmentType?: EmploymentType;
 
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
+  branchId?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsDateString()
+  hireDate?: string;
+
   /** Link login account for ESS (§35.5). Pass null to unlink. */
   @ApiPropertyOptional({ nullable: true })
   @IsOptional()
@@ -102,6 +124,7 @@ export class EmployeeResponseDto {
   @ApiPropertyOptional() email?: string | null;
   @ApiPropertyOptional() phone?: string | null;
   @ApiPropertyOptional() department?: string | null;
+  @ApiPropertyOptional() branchId?: string | null;
   @ApiProperty({ enum: EmploymentType }) employmentType!: EmploymentType;
   @ApiProperty({ enum: EmployeeStatus }) status!: EmployeeStatus;
   @ApiPropertyOptional() hireDate?: Date | null;

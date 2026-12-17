@@ -1,7 +1,7 @@
 'use client';
 
 import type { Site } from '@pssms/api-client';
-import { Building2, MapPin, Pencil } from 'lucide-react';
+import { Building2, MapPin, Pencil, Trash2 } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 function initials(name: string): string {
@@ -54,6 +54,7 @@ export function SiteRoster({
   toolbar,
   empty,
   onEdit,
+  onDelete,
 }: {
   rows: Site[];
   loading?: boolean;
@@ -61,6 +62,7 @@ export function SiteRoster({
   toolbar?: ReactNode;
   empty?: ReactNode;
   onEdit?: (site: Site) => void;
+  onDelete?: (site: Site) => void;
 }) {
   const grid =
     'md:grid-cols-[minmax(0,1.6fr)_minmax(0,1.2fr)_auto_auto]';
@@ -143,6 +145,17 @@ export function SiteRoster({
                                 Edit
                               </button>
                             ) : null}
+                            {onDelete ? (
+                              <button
+                                type="button"
+                                onClick={() => onDelete(r)}
+                                aria-label={`Delete ${r.name}`}
+                                className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-white px-2 py-1 text-[11px] font-medium text-rose-700 shadow-sm hover:bg-rose-50"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                                Delete
+                              </button>
+                            ) : null}
                           </div>
                         </div>
                         <p className="mt-2 flex items-center gap-1.5 text-[12px] text-[#605e5c]">
@@ -185,7 +198,7 @@ export function SiteRoster({
 
                     <StatusPill active={r.isActive} />
 
-                    <div className="flex justify-end">
+                    <div className="flex justify-end gap-1.5">
                       {onEdit ? (
                         <button
                           type="button"
@@ -194,6 +207,16 @@ export function SiteRoster({
                         >
                           <Pencil className="h-3 w-3" />
                           Edit
+                        </button>
+                      ) : null}
+                      {onDelete ? (
+                        <button
+                          type="button"
+                          onClick={() => onDelete(r)}
+                          className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-white px-2 py-1 text-[11px] font-medium text-rose-700 shadow-sm hover:bg-rose-50"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                          Delete
                         </button>
                       ) : null}
                     </div>

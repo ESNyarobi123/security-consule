@@ -403,4 +403,71 @@ export class BranchStaffService {
 
     return updated;
   }
+
+  async remove(id: string, user: AuthUser): Promise<{ deleted: true; id: string }> {
+    this.assertStaff(user);
+    const org = user.organizationId;
+    const scoped = await this.scopedBranchIds(user);
+
+    const before = await this.prisma.employee.findFirst({
+      where: { id, organizationId: org },
+    });
+    if (!before) throw new NotFoundException('Employee not found');
+    if (scoped && (!before.branchId || !scoped.includes(before.branchId))) {
+      throw new NotFoundException('Employee not found in your branch scope');
+    }
+    if (before.guardProfileId) {
+      throw new ConflictException({
+        error: 'EMPLOYEE_LINKED_TO_GUARD',
+        message:
+          'This employee is a guard — remove the guard profile link before deleting.',
+      });
+    }
+    const payslips = await this.prisma.payslipSnapshot.count({
+      where: { organizationId: org, employeeId: id },
+    });
+    if (payslips > 0) {
+      throw new ConflictException({
+        error: 'EMPLOYEE_HAS_PAYSLIPS',
+        message: `Employee has ${payslips} payslip(s). Keep the record and set status SUSPENDED instead.`,
+      });
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.leaveRequest.deleteMany({
+        where: { organizationId: org, employeeId: id },
+      });
+      await tx.salaryAssignment.deleteMany({
+        where: { organizationId: org, employeeId: id },
+      });
+      await tx.trainingRecord.deleteMany({
+        where: { organizationId: org, employeeId: id },
+      });
+      await tx.disciplineCase.deleteMany({
+        where: { organizationId: org, employeeId: id },
+      });
+      await tx.employeeMovement.deleteMany({
+        where: { organizationId: org, employeeId: id },
+      });
+      await tx.loanInstallment.deleteMany({
+        where: { loan: { employeeId: id } },
+      });
+      await tx.employeeLoan.deleteMany({
+        where: { organizationId: org, employeeId: id },
+      });
+      await tx.shiftAssignment.deleteMany({ where: { employeeId: id } });
+      await tx.employee.delete({ where: { id } });
+    });
+
+    await this.audit.record({
+      organizationId: org,
+      actorId: user.id,
+      action: 'operations.branch_staff.deleted',
+      resourceType: 'Employee',
+      resourceId: id,
+      before,
+    });
+
+    return { deleted: true, id };
+  }
 }

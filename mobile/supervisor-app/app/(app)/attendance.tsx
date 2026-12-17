@@ -6,10 +6,15 @@ import { useSiteDuty } from '@/hooks/useSiteDuty';
 import {
   approveAttendance,
   listAttendance,
+  listMySupervisorSites,
   supervisorClockIn,
+  supervisorSelfClockIn,
+  supervisorSelfClockOut,
   type AttendanceRecord,
+  type SupervisorVisitSite,
 } from '@/services/attendance';
 import { guardNameMap, listGuards } from '@/services/guards';
+import { getInspectionGps } from '@/services/location';
 import { listDeployments, type Deployment } from '@/services/operations';
 import { colors } from '@/ui/theme';
 import { Banner, Button, Card, Empty, Field, Section, StatusPill } from '@/ui/ui';
@@ -19,6 +24,8 @@ export default function AttendanceScreen() {
   const { site } = useSiteDuty();
   const [rows, setRows] = useState<AttendanceRecord[]>([]);
   const [deployed, setDeployed] = useState<Deployment[]>([]);
+  const [visits, setVisits] = useState<SupervisorVisitSite[]>([]);
+  const [visitActing, setVisitActing] = useState<string | null>(null);
   const [openGuardIds, setOpenGuardIds] = useState<Set<string>>(new Set());
   const [names, setNames] = useState<Record<string, string>>({});
   // Review 2026-11-25 (HIGH): per-guard remark (keyed by deployment id) — a
@@ -28,7 +35,16 @@ export default function AttendanceScreen() {
   const [acting, setActing] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const loadVisits = useCallback(async () => {
+    try {
+      setVisits(await listMySupervisorSites());
+    } catch {
+      setVisits([]);
+    }
+  }, []);
+
   const load = useCallback(async () => {
+    void loadVisits();
     if (!site?.id) return;
     setBusy(true);
     setError(null);
@@ -52,7 +68,7 @@ export default function AttendanceScreen() {
     } finally {
       setBusy(false);
     }
-  }, [site?.id]);
+  }, [site?.id, loadVisits]);
 
   useFocusEffect(
     useCallback(() => {
@@ -61,6 +77,39 @@ export default function AttendanceScreen() {
   );
 
   const clockable = deployed.filter((d) => !openGuardIds.has(d.guardId));
+
+  async function onVisitPunch(siteRow: SupervisorVisitSite) {
+    if (!online) return;
+    const key = `${siteRow.openAttendanceId ? 'out' : 'in'}-${siteRow.id}`;
+    setVisitActing(key);
+    setError(null);
+    try {
+      const gps = await getInspectionGps();
+      if (!gps) {
+        setError('GPS location is required to clock in or out at a site.');
+        return;
+      }
+      const payload = {
+        siteId: siteRow.id,
+        gps: {
+          latitude: gps.latitude,
+          longitude: gps.longitude,
+          accuracyMeters: gps.accuracyMeters,
+          source: gps.source,
+        },
+      };
+      if (siteRow.openAttendanceId) {
+        await supervisorSelfClockOut(payload);
+      } else {
+        await supervisorSelfClockIn(payload);
+      }
+      await loadVisits();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Site clock-in failed');
+    } finally {
+      setVisitActing(null);
+    }
+  }
 
   async function onApprove(id: string) {
     if (!online) return;
@@ -114,6 +163,42 @@ export default function AttendanceScreen() {
             <Banner tone="warn" icon="cloud-offline-outline" text="Offline — actions are closed." />
           ) : null}
           {error ? <Banner tone="error" icon="alert-circle" text={error} /> : null}
+          <Section title="My site visits" icon="location-outline" />
+          {visits.length === 0 ? (
+            <Card>
+              <Empty
+                icon="business-outline"
+                title="No sites assigned"
+                body="Ask your manager to assign one or more sites in User access."
+              />
+            </Card>
+          ) : (
+            visits.map((s) => {
+              const key = `${s.openAttendanceId ? 'out' : 'in'}-${s.id}`;
+              return (
+                <Card key={s.id}>
+                  <Text style={{ color: colors.ink, fontSize: 16, fontWeight: '700' }}>
+                    {s.code} — {s.name}
+                  </Text>
+                  <StatusPill value={s.openAttendanceId ? 'On visit' : 'Not clocked in'} />
+                  <Text style={{ color: colors.muted, fontSize: 13 }}>
+                    {s.todayVisits} visit{s.todayVisits === 1 ? '' : 's'} today
+                    {s.openAttendanceId && s.clockInAt
+                      ? ` · in since ${new Date(s.clockInAt).toLocaleTimeString()}`
+                      : ''}
+                  </Text>
+                  <Button
+                    label={s.openAttendanceId ? 'Clock out' : 'Clock in'}
+                    icon={s.openAttendanceId ? 'log-out-outline' : 'log-in-outline'}
+                    tone={s.openAttendanceId ? 'danger' : 'navy'}
+                    disabled={!online}
+                    busy={visitActing === key}
+                    onPress={() => void onVisitPunch(s)}
+                  />
+                </Card>
+              );
+            })
+          )}
           <Section title="Supervisor clock-in" icon="log-in-outline" />
           {clockable.length === 0 ? (
             <Card>

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import {
   ApiBearerAuth,
   ApiCreatedResponse,
@@ -28,6 +28,7 @@ import {
   PayrollCycleResponseDto,
   PayrollPortalReportDto,
   PayslipSnapshotResponseDto,
+  UpdatePayrollCycleDto,
 } from './dto/payroll.dto';
 
 @ApiTags('Payroll')
@@ -87,6 +88,24 @@ export class PayrollController {
     @Query('to') to?: string,
   ) {
     return this.service.getPortalReport(user, from, to);
+  }
+
+  @Patch('cycles/:id')
+  @ApiOperation({ summary: 'Edit payroll cycle period (DRAFT/CALCULATED only)' })
+  @ApiOkResponse({ type: PayrollCycleResponseDto })
+  updateCycle(
+    @Param('id') id: string,
+    @Body() dto: UpdatePayrollCycleDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.service.updateCycle(id, dto, user);
+  }
+
+  @Delete('cycles/:id')
+  @ApiOperation({ summary: 'Delete payroll cycle (not APPROVED/PAID)' })
+  @ApiOkResponse({ description: 'Deleted' })
+  removeCycle(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.service.removeCycle(id, user);
   }
 
   @Post('cycles/:id/generate')

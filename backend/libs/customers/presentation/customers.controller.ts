@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   ParseUUIDPipe,
@@ -142,6 +143,20 @@ export class CustomersController {
     @CurrentUser() user: AuthUser,
   ) {
     return this.service.update(id, dto, user);
+  }
+
+  @Delete(':id')
+  @UseGuards(PermissionsGuard)
+  @RequirePermissions('customers.manage')
+  @ApiOperation({
+    summary: 'Delete customer (only when no contracts, sites, users or invoices exist)',
+  })
+  @ApiOkResponse({ description: 'Deleted' })
+  remove(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.service.remove(id, user);
   }
 
   @Get('me')

@@ -111,6 +111,42 @@ export class CreateIncidentDto {
   @ApiPropertyOptional() @IsOptional() @IsString() clientEventId?: string;
 }
 
+export class UpdateIncidentDto {
+  @ApiPropertyOptional() @IsOptional() @IsUUID() siteId?: string;
+
+  @ApiPropertyOptional({ enum: INCIDENT_CATEGORIES })
+  @IsOptional()
+  @IsIn([...INCIDENT_CATEGORIES], { message: 'INVALID_INCIDENT_CATEGORY' })
+  category?: string;
+
+  @ApiPropertyOptional() @IsOptional() @IsString() @MinLength(3) @MaxLength(200)
+  title?: string;
+
+  @ApiPropertyOptional() @IsOptional() @IsString() @MinLength(10) @MaxLength(5000)
+  description?: string;
+
+  @ApiPropertyOptional({ enum: IncidentSeverity })
+  @IsOptional()
+  @IsEnum(IncidentSeverity)
+  severity?: IncidentSeverity;
+
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(300)
+  locationDescription?: string;
+
+  @ApiPropertyOptional({ nullable: true })
+  @IsOptional()
+  @IsUUID()
+  assignedTo?: string | null;
+
+  @ApiPropertyOptional() @IsOptional() @IsDateString() occurredAt?: string;
+
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(5000)
+  actionTaken?: string;
+
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(5000)
+  resolution?: string;
+}
+
 export class UpdateIncidentStatusDto {
   @ApiProperty({ enum: IncidentStatus })
   @IsEnum(IncidentStatus)

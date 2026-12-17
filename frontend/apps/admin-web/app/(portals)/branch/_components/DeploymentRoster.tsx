@@ -90,6 +90,8 @@ export function DeploymentRoster({
   siteLabel,
   endingId,
   onEnd,
+  onEdit,
+  onDelete,
   toolbar,
   empty,
 }: {
@@ -99,6 +101,8 @@ export function DeploymentRoster({
   siteLabel: (siteId: string) => { primary: string; secondary?: string };
   endingId?: string | null;
   onEnd?: (id: string) => void;
+  onEdit?: (row: Deployment) => void;
+  onDelete?: (row: Deployment) => void;
   toolbar?: ReactNode;
   empty?: ReactNode;
 }) {
@@ -197,16 +201,32 @@ export function DeploymentRoster({
                         </p>
                       </div>
                     </div>
-                    {canEnd ? (
+                    <div className="flex flex-wrap gap-2">
+                      {canEnd ? (
+                        <button
+                          type="button"
+                          className={btnSecondary}
+                          disabled={endingId === r.id}
+                          onClick={() => onEnd?.(r.id)}
+                        >
+                          {endingId === r.id ? 'Ending…' : 'End deployment'}
+                        </button>
+                      ) : null}
                       <button
                         type="button"
                         className={btnSecondary}
-                        disabled={endingId === r.id}
-                        onClick={() => onEnd?.(r.id)}
+                        onClick={() => onEdit?.(r)}
                       >
-                        {endingId === r.id ? 'Ending…' : 'End deployment'}
+                        Edit
                       </button>
-                    ) : null}
+                      <button
+                        type="button"
+                        className={btnSecondary}
+                        onClick={() => onDelete?.(r)}
+                      >
+                        Delete
+                      </button>
+                    </div>
                   </div>
 
                   {/* Desktop */}
@@ -259,7 +279,7 @@ export function DeploymentRoster({
 
                     <StatusPill status={r.status} />
 
-                    <div className="flex justify-end">
+                    <div className="flex justify-end gap-1.5">
                       {canEnd ? (
                         <button
                           type="button"
@@ -269,9 +289,21 @@ export function DeploymentRoster({
                         >
                           {endingId === r.id ? 'Ending…' : 'End'}
                         </button>
-                      ) : (
-                        <span className="text-[11px] text-[#c8c6c4]">—</span>
-                      )}
+                      ) : null}
+                      <button
+                        type="button"
+                        className={btnSecondary}
+                        onClick={() => onEdit?.(r)}
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        className={btnSecondary}
+                        onClick={() => onDelete?.(r)}
+                      >
+                        Delete
+                      </button>
                     </div>
                   </div>
                 </div>

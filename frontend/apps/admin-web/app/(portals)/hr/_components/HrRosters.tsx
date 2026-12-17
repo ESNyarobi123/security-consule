@@ -61,6 +61,8 @@ export function LeaveRequestRoster({
   canAct,
   onApprove,
   onReject,
+  onEdit,
+  onDelete,
   empty,
   toolbar,
 }: {
@@ -73,6 +75,8 @@ export function LeaveRequestRoster({
   canAct?: (r: LeaveRequest) => boolean | 'own';
   onApprove?: (id: string) => void;
   onReject?: (r: LeaveRequest) => void;
+  onEdit?: (r: LeaveRequest) => void;
+  onDelete?: (r: LeaveRequest) => void;
   empty?: ReactNode;
   toolbar?: ReactNode;
 }) {
@@ -146,6 +150,30 @@ export function LeaveRequestRoster({
                     Awaiting other approver
                   </p>
                 ) : null}
+                {!compact && (onEdit || onDelete) ? (
+                  <div className="flex gap-1 pt-1">
+                    {onEdit && r.status === 'PENDING' ? (
+                      <button
+                        type="button"
+                        className={btnSecondary}
+                        disabled={busyId === r.id}
+                        onClick={() => onEdit(r)}
+                      >
+                        Edit
+                      </button>
+                    ) : null}
+                    {onDelete ? (
+                      <button
+                        type="button"
+                        className={`${btnSecondary} !text-rose-700`}
+                        disabled={busyId === r.id}
+                        onClick={() => onDelete(r)}
+                      >
+                        Delete
+                      </button>
+                    ) : null}
+                  </div>
+                ) : null}
               </div>
             }
             desktop={
@@ -208,6 +236,26 @@ export function LeaveRequestRoster({
                     ) : (
                       <span className="text-[11px] text-[#c8c6c4]">—</span>
                     )}
+                    {onEdit && r.status === 'PENDING' ? (
+                      <button
+                        type="button"
+                        className={btnSecondary}
+                        disabled={busyId === r.id}
+                        onClick={() => onEdit(r)}
+                      >
+                        Edit
+                      </button>
+                    ) : null}
+                    {onDelete ? (
+                      <button
+                        type="button"
+                        className={`${btnSecondary} !text-rose-700`}
+                        disabled={busyId === r.id}
+                        onClick={() => onDelete(r)}
+                      >
+                        Delete
+                      </button>
+                    ) : null}
                   </div>
                 ) : null}
               </>
@@ -226,6 +274,8 @@ export function SalaryRoster({
   loading,
   employeeName,
   compact,
+  onEdit,
+  onDelete,
   empty,
   toolbar,
 }: {
@@ -233,15 +283,17 @@ export function SalaryRoster({
   loading?: boolean;
   employeeName: NameMap;
   compact?: boolean;
+  onEdit?: (r: SalaryAssignment) => void;
+  onDelete?: (r: SalaryAssignment) => void;
   empty?: ReactNode;
   toolbar?: ReactNode;
 }) {
   const grid = compact
     ? 'md:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_auto_auto]'
-    : 'md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_auto_auto_auto_auto]';
+    : 'md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_auto_auto_auto_auto_auto_auto]';
   const headers = compact
     ? ['Employee', 'Basic', 'From', 'Status']
-    : ['Employee', 'Basic', 'Hourly', 'From', 'Until', 'Status'];
+    : ['Employee', 'Basic', 'Hourly', 'From', 'Until', 'Status', '', ''];
 
   return (
     <HrListShell
@@ -271,6 +323,28 @@ export function SalaryRoster({
                 <p className="text-[11px] text-[#8a8886]">
                   From {formatDate(r.effectiveFrom)}
                 </p>
+                {!compact && (onEdit || onDelete) ? (
+                  <div className="flex gap-1 pt-1">
+                    {onEdit ? (
+                      <button
+                        type="button"
+                        className={btnSecondary}
+                        onClick={() => onEdit(r)}
+                      >
+                        Edit
+                      </button>
+                    ) : null}
+                    {onDelete ? (
+                      <button
+                        type="button"
+                        className={`${btnSecondary} !text-rose-700`}
+                        onClick={() => onDelete(r)}
+                      >
+                        Delete
+                      </button>
+                    ) : null}
+                  </div>
+                ) : null}
               </div>
             }
             desktop={
@@ -300,6 +374,32 @@ export function SalaryRoster({
                   </span>
                 ) : null}
                 <StatusPill {...tone} />
+                {!compact ? (
+                  <>
+                    <div className="flex justify-end">
+                      {onEdit ? (
+                        <button
+                          type="button"
+                          className={btnSecondary}
+                          onClick={() => onEdit(r)}
+                        >
+                          Edit
+                        </button>
+                      ) : null}
+                    </div>
+                    <div className="flex justify-end">
+                      {onDelete ? (
+                        <button
+                          type="button"
+                          className={`${btnSecondary} !text-rose-700`}
+                          onClick={() => onDelete(r)}
+                        >
+                          Delete
+                        </button>
+                      ) : null}
+                    </div>
+                  </>
+                ) : null}
               </>
             }
           />
@@ -319,6 +419,8 @@ export function TrainingRoster({
   busyId,
   onComplete,
   onCancel,
+  onEdit,
+  onDelete,
   empty,
   toolbar,
 }: {
@@ -329,6 +431,8 @@ export function TrainingRoster({
   busyId?: string | null;
   onComplete?: (id: string) => void;
   onCancel?: (id: string) => void;
+  onEdit?: (r: TrainingRecord) => void;
+  onDelete?: (r: TrainingRecord) => void;
   empty?: ReactNode;
   toolbar?: ReactNode;
 }) {
@@ -389,6 +493,28 @@ export function TrainingRoster({
                     </button>
                   </div>
                 ) : null}
+                {!compact && (onEdit || onDelete) ? (
+                  <div className="flex gap-1">
+                    {onEdit ? (
+                      <button
+                        type="button"
+                        className={btnSecondary}
+                        onClick={() => onEdit(r)}
+                      >
+                        Edit
+                      </button>
+                    ) : null}
+                    {onDelete ? (
+                      <button
+                        type="button"
+                        className={`${btnSecondary} !text-rose-700`}
+                        onClick={() => onDelete(r)}
+                      >
+                        Delete
+                      </button>
+                    ) : null}
+                  </div>
+                ) : null}
               </div>
             }
             desktop={
@@ -443,6 +569,24 @@ export function TrainingRoster({
                     ) : (
                       <span className="text-[11px] text-[#c8c6c4]">—</span>
                     )}
+                    {onEdit ? (
+                      <button
+                        type="button"
+                        className={btnSecondary}
+                        onClick={() => onEdit(r)}
+                      >
+                        Edit
+                      </button>
+                    ) : null}
+                    {onDelete ? (
+                      <button
+                        type="button"
+                        className={`${btnSecondary} !text-rose-700`}
+                        onClick={() => onDelete(r)}
+                      >
+                        Delete
+                      </button>
+                    ) : null}
                   </div>
                 ) : null}
               </>
@@ -462,6 +606,8 @@ export function DisciplineRoster({
   employeeName,
   compact,
   onClose,
+  onEdit,
+  onDelete,
   empty,
   toolbar,
 }: {
@@ -470,6 +616,8 @@ export function DisciplineRoster({
   employeeName: NameMap;
   compact?: boolean;
   onClose?: (r: DisciplineCase) => void;
+  onEdit?: (r: DisciplineCase) => void;
+  onDelete?: (r: DisciplineCase) => void;
   empty?: ReactNode;
   toolbar?: ReactNode;
 }) {
@@ -526,6 +674,28 @@ export function DisciplineRoster({
                     Close case
                   </button>
                 ) : null}
+                {!compact && (onEdit || onDelete) ? (
+                  <div className="flex gap-1">
+                    {onEdit ? (
+                      <button
+                        type="button"
+                        className={btnSecondary}
+                        onClick={() => onEdit(r)}
+                      >
+                        Edit
+                      </button>
+                    ) : null}
+                    {onDelete ? (
+                      <button
+                        type="button"
+                        className={`${btnSecondary} !text-rose-700`}
+                        onClick={() => onDelete(r)}
+                      >
+                        Delete
+                      </button>
+                    ) : null}
+                  </div>
+                ) : null}
               </div>
             }
             desktop={
@@ -563,6 +733,24 @@ export function DisciplineRoster({
                           Close
                         </button>
                       ) : null}
+                      {onEdit ? (
+                        <button
+                          type="button"
+                          className={btnSecondary}
+                          onClick={() => onEdit(r)}
+                        >
+                          Edit
+                        </button>
+                      ) : null}
+                      {onDelete ? (
+                        <button
+                          type="button"
+                          className={`${btnSecondary} !text-rose-700`}
+                          onClick={() => onDelete(r)}
+                        >
+                          Delete
+                        </button>
+                      ) : null}
                     </div>
                   </>
                 )}
@@ -586,6 +774,8 @@ export function MovementRoster({
   canAct,
   onApprove,
   onReject,
+  onEdit,
+  onDelete,
   empty,
   toolbar,
 }: {
@@ -597,6 +787,8 @@ export function MovementRoster({
   canAct?: (r: EmployeeMovement) => boolean | 'own';
   onApprove?: (id: string) => void;
   onReject?: (r: EmployeeMovement) => void;
+  onEdit?: (r: EmployeeMovement) => void;
+  onDelete?: (r: EmployeeMovement) => void;
   empty?: ReactNode;
   toolbar?: ReactNode;
 }) {
@@ -659,6 +851,28 @@ export function MovementRoster({
                     </button>
                   </div>
                 ) : null}
+                {!compact && (onEdit || onDelete) ? (
+                  <div className="flex gap-1">
+                    {onEdit && r.status === 'PENDING' ? (
+                      <button
+                        type="button"
+                        className={btnSecondary}
+                        onClick={() => onEdit(r)}
+                      >
+                        Edit
+                      </button>
+                    ) : null}
+                    {onDelete ? (
+                      <button
+                        type="button"
+                        className={`${btnSecondary} !text-rose-700`}
+                        onClick={() => onDelete(r)}
+                      >
+                        Delete
+                      </button>
+                    ) : null}
+                  </div>
+                ) : null}
               </div>
             }
             desktop={
@@ -708,6 +922,24 @@ export function MovementRoster({
                     ) : (
                       <span className="text-[11px] text-[#c8c6c4]">—</span>
                     )}
+                    {onEdit && r.status === 'PENDING' ? (
+                      <button
+                        type="button"
+                        className={btnSecondary}
+                        onClick={() => onEdit(r)}
+                      >
+                        Edit
+                      </button>
+                    ) : null}
+                    {onDelete ? (
+                      <button
+                        type="button"
+                        className={`${btnSecondary} !text-rose-700`}
+                        onClick={() => onDelete(r)}
+                      >
+                        Delete
+                      </button>
+                    ) : null}
                   </div>
                 ) : null}
               </>

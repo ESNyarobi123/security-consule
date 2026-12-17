@@ -10,6 +10,7 @@ import {
   listGuards,
   listPendingAlertness,
   listSites,
+  listSupervisorVisits,
   markAlertnessMissed,
   scanMissedAlertness,
   scheduleAlertness,
@@ -20,6 +21,7 @@ import {
   type Guard,
   type PendingAlertness,
   type Site,
+  type SupervisorAttendance,
 } from '@pssms/api-client';
 import {
   DataTable,
@@ -81,6 +83,7 @@ export default function BranchAttendancePage() {
   const [alerts, setAlerts] = useState<FieldAlert[]>([]);
   const [guards, setGuards] = useState<Guard[]>([]);
   const [sites, setSites] = useState<Site[]>([]);
+  const [visits, setVisits] = useState<SupervisorAttendance[]>([]);
   const [siteId, setSiteId] = useState('');
   /** '' = all · 'false' = pending · 'true' = approved */
   const [approvedFilter, setApprovedFilter] = useState('');
@@ -138,14 +141,18 @@ export default function BranchAttendancePage() {
       if (siteId) histParams.siteId = siteId;
       if (historyStatus) histParams.status = historyStatus;
 
-      const [att, pend, hist, openAlerts, g, s] = await Promise.all([
+      const [att, pend, hist, openAlerts, g, s, visitRows] = await Promise.all([
         listAttendance(attParams),
         listPendingAlertness(),
         listAlertnessHistory(histParams),
         listFieldAlerts(alertParams),
         listGuards(),
         listSites(),
+        listSupervisorVisits(siteId ? { siteId } : undefined).catch(
+          () => [] as SupervisorAttendance[],
+        ),
       ]);
+      setVisits(visitRows);
       setRows(att.map((r) => ({ ...r, dutyStatus: dutyStatus(r) })));
       setPending(siteId ? pend.filter((p) => p.siteId === siteId) : pend);
       setHistory(hist);
@@ -604,6 +611,73 @@ export default function BranchAttendancePage() {
                 label: 'Sync',
                 render: (r) => (
                   <span className="font-mono text-[11px]">{r.syncStatus}</span>
+                ),
+              },
+            ]}
+          />
+        )}
+      </GlassCard>
+
+      <SectionTitle>Supervisor site visits</SectionTitle>
+      <GlassCard className="mb-6 !p-0 overflow-hidden">
+        {visits.length === 0 && !loading ? (
+          <div className="px-4 py-8 text-center text-sm text-[#605e5c]">
+            No supervisor site visits recorded yet — supervisors clock in and
+            out at each assigned site from the Supervisor app.
+          </div>
+        ) : (
+          <DataTable<SupervisorAttendance>
+            loading={loading}
+            keyField="id"
+            rows={visits}
+            emptyMessage="No supervisor visits"
+            columns={[
+              {
+                key: 'fullName',
+                label: 'Supervisor',
+                render: (r) => (
+                  <span className="text-sm font-medium text-[#1b1a19]">
+                    {r.fullName ?? shortId(r.userId)}
+                  </span>
+                ),
+              },
+              {
+                key: 'siteCode',
+                label: 'Site',
+                render: (r) => r.siteCode ?? siteLabel(r.siteId),
+              },
+              {
+                key: 'clockInAt',
+                label: 'Clock in',
+                render: (r) => formatDateTime(r.clockInAt),
+              },
+              {
+                key: 'clockOutAt',
+                label: 'Clock out',
+                render: (r) => formatDateTime(r.clockOutAt),
+              },
+              {
+                key: 'clockInGeofence',
+                label: 'LINDO',
+                render: (r) => (
+                  <span className="text-[11px]">
+                    In: {r.clockInGeofence ?? '—'}
+                    {r.clockInDistanceM != null
+                      ? ` (${Math.round(r.clockInDistanceM)}m)`
+                      : ''}
+                    {r.clockOutAt
+                      ? ` · Out: ${r.clockOutGeofence ?? '—'}`
+                      : ''}
+                  </span>
+                ),
+              },
+              {
+                key: 'remarks',
+                label: 'Remarks',
+                render: (r) => (
+                  <span className="text-[11px] text-[#605e5c]">
+                    {r.remarks ?? '—'}
+                  </span>
                 ),
               },
             ]}

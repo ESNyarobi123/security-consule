@@ -107,11 +107,25 @@ export class BranchesService {
         message: 'Branch not found',
       });
     }
+    if (dto.code !== undefined) {
+      const code = dto.code.trim();
+      if (code !== existing.code) {
+        const clash = await this.prisma.branch.findFirst({
+          where: { organizationId: user.organizationId, code, id: { not: id } },
+        });
+        if (clash) throw new ConflictException('Branch code already exists');
+      }
+    }
     const branch = await this.prisma.branch.update({
       where: { id },
       data: {
-        ...(dto.name !== undefined ? { name: dto.name } : {}),
-        ...(dto.region !== undefined ? { region: dto.region } : {}),
+        ...(dto.code !== undefined ? { code: dto.code.trim() } : {}),
+        ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
+        ...(dto.region !== undefined ? { region: dto.region.trim() || null } : {}),
+        ...(dto.phone !== undefined ? { phone: dto.phone.trim() || null } : {}),
+        ...(dto.address !== undefined
+          ? { address: dto.address.trim() || null }
+          : {}),
         ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
       },
     });
@@ -125,6 +139,41 @@ export class BranchesService {
       after: branch,
     });
     return this.toDto(branch);
+  }
+
+  async remove(id: string, user: AuthUser): Promise<{ deleted: true; id: string }> {
+    const existing = await this.prisma.branch.findFirst({
+      where: { id, organizationId: user.organizationId },
+    });
+    if (!existing) {
+      throw new NotFoundException({
+        error: 'NOT_FOUND',
+        message: 'Branch not found',
+      });
+    }
+    const [sites, employees, departments] = await Promise.all([
+      this.prisma.site.count({ where: { organizationId: user.organizationId, branchId: id } }),
+      this.prisma.employee.count({ where: { organizationId: user.organizationId, branchId: id } }),
+      this.prisma.department.count({
+        where: { organizationId: user.organizationId, branchId: id },
+      }),
+    ]);
+    if (sites + employees + departments > 0) {
+      throw new ConflictException({
+        error: 'BRANCH_IN_USE',
+        message: `Branch is in use (${sites} site(s), ${employees} employee(s), ${departments} department(s)). Deactivate it instead, or reassign those records first.`,
+      });
+    }
+    await this.prisma.branch.delete({ where: { id } });
+    await this.audit.record({
+      organizationId: user.organizationId,
+      actorId: user.id,
+      action: 'branch.deleted',
+      resourceType: 'Branch',
+      resourceId: id,
+      before: existing,
+    });
+    return { deleted: true, id };
   }
 
   private toDto(b: {

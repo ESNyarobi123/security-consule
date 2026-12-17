@@ -42,7 +42,7 @@ export function CreateGuardModal({ onClose, onCreated }: Props) {
   const [employeeNumber, setEmployeeNumber] = useState('');
   const [phone, setPhone] = useState('');
   const [employeeId, setEmployeeId] = useState('');
-  const [deploymentEligible, setDeploymentEligible] = useState(false);
+  const [deploymentEligible, setDeploymentEligible] = useState(true);
 
   useEffect(() => {
     let cancelled = false;

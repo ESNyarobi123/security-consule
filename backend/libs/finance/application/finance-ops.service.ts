@@ -29,6 +29,7 @@ import {
   PettyCashVoucherResponseDto,
   RejectPettyCashVoucherDto,
   ReimbursePettyCashVoucherDto,
+  UpdatePettyCashVoucherDto,
 } from '../presentation/dto/finance.dto';
 
 type ApprovalInfo = {
@@ -420,6 +421,87 @@ export class FinanceOpsService {
    * When UI stores receiptUrl as document:{DocumentObject.id}, bind to this
    * voucher + org so reimbursed receipts cannot reference dangling/cross-voucher docs.
    */
+  async updatePettyCashVoucher(
+    id: string,
+    dto: UpdatePettyCashVoucherDto,
+    user: AuthUser,
+  ): Promise<PettyCashVoucherResponseDto> {
+    const voucher = await this.prisma.pettyCashVoucher.findFirst({
+      where: { id, organizationId: user.organizationId },
+    });
+    if (!voucher) throw new NotFoundException('Voucher not found');
+    if (voucher.status !== PettyCashVoucherStatus.PENDING) {
+      throw new BadRequestException(
+        'Only pending petty cash vouchers can be edited',
+      );
+    }
+    const updated = await this.prisma.pettyCashVoucher.update({
+      where: { id },
+      data: {
+        ...(dto.amount !== undefined
+          ? { amount: new Prisma.Decimal(dto.amount) }
+          : {}),
+        ...(dto.purpose !== undefined ? { purpose: dto.purpose.trim() } : {}),
+        ...(dto.category !== undefined ? { category: dto.category.trim() } : {}),
+        ...(dto.department !== undefined
+          ? { department: dto.department.trim() || null }
+          : {}),
+        ...(dto.receiptUrl !== undefined
+          ? { receiptUrl: dto.receiptUrl.trim() || null }
+          : {}),
+      },
+    });
+    await this.audit.record({
+      organizationId: user.organizationId,
+      actorId: user.id,
+      action: 'petty_cash.voucher.updated',
+      resourceType: 'PettyCashVoucher',
+      resourceId: id,
+      before: voucher,
+      after: updated,
+    });
+    const [dtoOut] = await this.toPettyVoucherDtos([updated]);
+    return dtoOut!;
+  }
+
+  async removePettyCashVoucher(
+    id: string,
+    user: AuthUser,
+  ): Promise<{ deleted: true; id: string }> {
+    const voucher = await this.prisma.pettyCashVoucher.findFirst({
+      where: { id, organizationId: user.organizationId },
+    });
+    if (!voucher) throw new NotFoundException('Voucher not found');
+    if (
+      voucher.status !== PettyCashVoucherStatus.PENDING &&
+      voucher.status !== PettyCashVoucherStatus.REJECTED
+    ) {
+      throw new BadRequestException(
+        'Only pending or rejected petty cash vouchers can be deleted',
+      );
+    }
+    await this.prisma.$transaction(async (tx) => {
+      if (voucher.approvalInstanceId) {
+        await tx.approvalAction.deleteMany({
+          where: { instanceId: voucher.approvalInstanceId },
+        });
+        await tx.approvalInstance.deleteMany({
+          where: { id: voucher.approvalInstanceId },
+        });
+      }
+      await tx.pettyCashVoucher.delete({ where: { id } });
+    });
+    await this.audit.record({
+      organizationId: user.organizationId,
+      actorId: user.id,
+      action: 'petty_cash.voucher.deleted',
+      resourceType: 'PettyCashVoucher',
+      resourceId: id,
+      before: voucher,
+    });
+    return { deleted: true, id };
+  }
+
   private async assertPettyCashDocumentRef(
     receiptUrl: string,
     voucherId: string,

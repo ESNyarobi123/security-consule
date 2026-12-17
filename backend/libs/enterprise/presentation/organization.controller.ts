@@ -1,4 +1,4 @@
-import { Controller, Get, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Patch, UseGuards } from '@nestjs/common';
 import {
   ApiBearerAuth,
   ApiOkResponse,
@@ -10,9 +10,13 @@ import {
   CurrentUser,
   PermissionsGuard,
   RequireAnyPermissions,
+  RequirePermissions,
 } from '@pssms/shared';
 import { OrganizationService } from '../application/organization.service';
-import { OrganizationResponseDto } from './dto/enterprise.dto';
+import {
+  OrganizationResponseDto,
+  UpdateOrganizationDto,
+} from './dto/enterprise.dto';
 
 @ApiTags('Enterprise')
 @ApiBearerAuth()
@@ -27,5 +31,15 @@ export class OrganizationController {
   @ApiOkResponse({ type: OrganizationResponseDto })
   getMine(@CurrentUser() user: AuthUser) {
     return this.service.getMine(user);
+  }
+
+  @Patch()
+  @RequirePermissions('enterprise.manage')
+  @ApiOperation({
+    summary: 'Update company name, TIN and contact details',
+  })
+  @ApiOkResponse({ type: OrganizationResponseDto })
+  update(@Body() dto: UpdateOrganizationDto, @CurrentUser() user: AuthUser) {
+    return this.service.update(dto, user);
   }
 }

@@ -1,8 +1,10 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
+  Patch,
   Post,
   Query,
   UseGuards,
@@ -29,6 +31,7 @@ import {
   EobCategoryOptionDto,
   OccurrenceHistoryVersionDto,
   OccurrenceResponseDto,
+  UpdateOccurrenceDto,
 } from './dto/occurrence.dto';
 
 @ApiTags('Occurrence Book')
@@ -75,6 +78,28 @@ export class OccurrenceController {
   @ApiCreatedResponse({ type: OccurrenceResponseDto })
   approve(@Param('id') id: string, @CurrentUser() user: AuthUser) {
     return this.service.approve(id, user);
+  }
+
+  @Patch(':id')
+  @RequireAnyPermissions('operations.manage', 'attendance.manage')
+  @ApiOperation({
+    summary: 'Edit current occurrence entry (category, description, time)',
+  })
+  @ApiOkResponse({ type: OccurrenceResponseDto })
+  update(
+    @Param('id') id: string,
+    @Body() dto: UpdateOccurrenceDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.service.update(id, dto, user);
+  }
+
+  @Delete(':id')
+  @RequireAnyPermissions('operations.manage', 'attendance.manage')
+  @ApiOperation({ summary: 'Delete occurrence entry and its correction chain' })
+  @ApiOkResponse({ description: 'Deleted' })
+  remove(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.service.remove(id, user);
   }
 
   @Get('category-options')

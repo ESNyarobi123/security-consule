@@ -15,6 +15,7 @@ import {
   LeaveRequestResponseDto,
   LeaveTypeResponseDto,
   RejectLeaveRequestDto,
+  UpdateLeaveRequestDto,
 } from '../presentation/dto/leave.dto';
 
 type ApprovalEnrichment = {
@@ -222,6 +223,96 @@ export class LeaveService {
 
     const [out] = await this.toRequestDtoList([updated], user.organizationId);
     return out!;
+  }
+
+  async updateLeaveRequest(
+    id: string,
+    dto: UpdateLeaveRequestDto,
+    user: AuthUser,
+  ): Promise<LeaveRequestResponseDto> {
+    const existing = await this.prisma.leaveRequest.findFirst({
+      where: { id, organizationId: user.organizationId },
+    });
+    if (!existing) throw new NotFoundException('Leave request not found');
+    if (existing.status !== LeaveRequestStatus.PENDING) {
+      throw new BadRequestException(
+        'Only pending leave requests can be edited',
+      );
+    }
+
+    const leaveTypeId = dto.leaveTypeId ?? existing.leaveTypeId;
+    const leaveType = await this.prisma.leaveType.findFirst({
+      where: { id: leaveTypeId, organizationId: user.organizationId },
+    });
+    if (!leaveType) throw new NotFoundException('Leave type not found');
+
+    const startDate = dto.startDate ? new Date(dto.startDate) : existing.startDate;
+    const endDate = dto.endDate ? new Date(dto.endDate) : existing.endDate;
+    if (endDate < startDate) {
+      throw new BadRequestException('endDate must be on or after startDate');
+    }
+    const days = dto.days ?? existing.days;
+    const year = startDate.getFullYear();
+    const used = await this.prisma.leaveRequest.aggregate({
+      where: {
+        employeeId: existing.employeeId,
+        leaveTypeId,
+        status: LeaveRequestStatus.APPROVED,
+        id: { not: id },
+        startDate: {
+          gte: new Date(`${year}-01-01`),
+          lte: new Date(`${year}-12-31`),
+        },
+      },
+      _sum: { days: true },
+    });
+    if ((used._sum.days ?? 0) + days > leaveType.annualQuotaDays) {
+      throw new BadRequestException('Insufficient leave balance');
+    }
+
+    const updated = await this.prisma.leaveRequest.update({
+      where: { id },
+      data: {
+        ...(dto.leaveTypeId !== undefined ? { leaveTypeId } : {}),
+        ...(dto.startDate !== undefined ? { startDate } : {}),
+        ...(dto.endDate !== undefined ? { endDate } : {}),
+        ...(dto.days !== undefined ? { days } : {}),
+        ...(dto.reason !== undefined ? { reason: dto.reason } : {}),
+      },
+    });
+
+    await this.audit.record({
+      organizationId: user.organizationId,
+      actorId: user.id,
+      action: 'leave.updated',
+      resourceType: 'LeaveRequest',
+      resourceId: id,
+      before: existing,
+      after: updated,
+    });
+
+    const [dtoOut] = await this.toRequestDtoList([updated], user.organizationId);
+    return dtoOut!;
+  }
+
+  async removeLeaveRequest(
+    id: string,
+    user: AuthUser,
+  ): Promise<{ deleted: true; id: string }> {
+    const existing = await this.prisma.leaveRequest.findFirst({
+      where: { id, organizationId: user.organizationId },
+    });
+    if (!existing) throw new NotFoundException('Leave request not found');
+    await this.prisma.leaveRequest.delete({ where: { id } });
+    await this.audit.record({
+      organizationId: user.organizationId,
+      actorId: user.id,
+      action: 'leave.deleted',
+      resourceType: 'LeaveRequest',
+      resourceId: id,
+      before: existing,
+    });
+    return { deleted: true, id };
   }
 
   async listLeaveRequests(

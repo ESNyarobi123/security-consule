@@ -143,6 +143,32 @@ export const listPettyCashVouchers = (status?: string, token?: string) => {
   );
 };
 
+export const updatePettyCashVoucher = (
+  id: string,
+  body: {
+    amount?: number;
+    purpose?: string;
+    category?: string;
+    department?: string;
+    receiptUrl?: string;
+  },
+  token?: string,
+) =>
+  coreFetch<PettyCashVoucher>(
+    `/api/v1/finance/petty-cash/vouchers/${id}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+      token,
+    },
+  );
+
+export const deletePettyCashVoucher = (id: string, token?: string) =>
+  coreFetch<{ deleted: boolean }>(
+    `/api/v1/finance/petty-cash/vouchers/${id}`,
+    { method: 'DELETE', token },
+  );
+
 export const approvePettyCashVoucher = (id: string, token?: string) =>
   coreFetch<PettyCashVoucher>(
     `/api/v1/finance/petty-cash/vouchers/${id}/approve`,

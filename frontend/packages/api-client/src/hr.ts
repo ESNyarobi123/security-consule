@@ -130,9 +130,13 @@ export type CreateEmployeeBody = {
 };
 
 export type UpdateEmployeeBody = {
+  employeeNumber?: string;
+  fullName?: string;
   email?: string;
   phone?: string;
   department?: string;
+  branchId?: string;
+  hireDate?: string;
   status?: EmployeeStatus;
   employmentType?: EmploymentType;
   /** Link login for ESS; null unlinks */
@@ -162,6 +166,12 @@ export const updateEmployee = (
   coreFetch<Employee>(`/api/v1/hr/employees/${id}`, {
     method: 'PATCH',
     body: JSON.stringify(body),
+    token,
+  });
+
+export const deleteEmployee = (id: string, token?: string) =>
+  coreFetch<{ deleted: boolean }>(`/api/v1/hr/employees/${id}`, {
+    method: 'DELETE',
     token,
   });
 
@@ -260,6 +270,29 @@ export const rejectLeaveRequest = (
     token,
   });
 
+export const updateLeaveRequest = (
+  id: string,
+  body: {
+    leaveTypeId?: string;
+    startDate?: string;
+    endDate?: string;
+    days?: number;
+    reason?: string;
+  },
+  token?: string,
+) =>
+  coreFetch<LeaveRequest>(`/api/v1/hr/leave/requests/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(body),
+    token,
+  });
+
+export const deleteLeaveRequest = (id: string, token?: string) =>
+  coreFetch<{ deleted: boolean }>(`/api/v1/hr/leave/requests/${id}`, {
+    method: 'DELETE',
+    token,
+  });
+
 // ── Salary assignments ──
 
 export type SalaryAssignment = {
@@ -302,6 +335,29 @@ export const createSalaryAssignment = (
   coreFetch<SalaryAssignment>('/api/v1/hr/salary/assignments', {
     method: 'POST',
     body: JSON.stringify(body),
+    token,
+  });
+
+export const updateSalaryAssignment = (
+  id: string,
+  body: {
+    basicSalary?: number;
+    currency?: string;
+    hourlyRate?: number | null;
+    allowances?: Record<string, number>;
+    effectiveFrom?: string;
+  },
+  token?: string,
+) =>
+  coreFetch<SalaryAssignment>(`/api/v1/hr/salary/assignments/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(body),
+    token,
+  });
+
+export const deleteSalaryAssignment = (id: string, token?: string) =>
+  coreFetch<{ deleted: boolean }>(`/api/v1/hr/salary/assignments/${id}`, {
+    method: 'DELETE',
     token,
   });
 
@@ -383,6 +439,12 @@ export const updateTrainingRecord = (
     token,
   });
 
+export const deleteTrainingRecord = (id: string, token?: string) =>
+  coreFetch<{ deleted: boolean }>(`/api/v1/hr/training/records/${id}`, {
+    method: 'DELETE',
+    token,
+  });
+
 // ── Discipline ──
 
 export type DisciplineSeverity = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
@@ -411,6 +473,8 @@ export type CreateDisciplineCaseBody = {
 };
 
 export type UpdateDisciplineCaseBody = {
+  incidentDate?: string;
+  category?: string;
   status?: DisciplineStatus;
   outcome?: string;
   severity?: DisciplineSeverity;
@@ -444,6 +508,12 @@ export const updateDisciplineCase = (
   coreFetch<DisciplineCase>(`/api/v1/hr/discipline/cases/${id}`, {
     method: 'PATCH',
     body: JSON.stringify(body),
+    token,
+  });
+
+export const deleteDisciplineCase = (id: string, token?: string) =>
+  coreFetch<{ deleted: boolean }>(`/api/v1/hr/discipline/cases/${id}`, {
+    method: 'DELETE',
     token,
   });
 
@@ -515,5 +585,28 @@ export const rejectEmployeeMovement = (
   coreFetch<EmployeeMovement>(`/api/v1/hr/movements/${id}/reject`, {
     method: 'POST',
     body: JSON.stringify({ reason }),
+    token,
+  });
+
+export const updateEmployeeMovement = (
+  id: string,
+  body: {
+    type?: MovementType;
+    fromDepartment?: string;
+    toDepartment?: string;
+    effectiveDate?: string;
+    reason?: string;
+  },
+  token?: string,
+) =>
+  coreFetch<EmployeeMovement>(`/api/v1/hr/movements/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(body),
+    token,
+  });
+
+export const deleteEmployeeMovement = (id: string, token?: string) =>
+  coreFetch<{ deleted: boolean }>(`/api/v1/hr/movements/${id}`, {
+    method: 'DELETE',
     token,
   });
