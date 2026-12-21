@@ -1,11 +1,12 @@
 'use client';
 
-import { clearSession, getSessionUser } from '@pssms/auth';
+import { clearSession, getSessionUser, getToken, setSession } from '@pssms/auth';
 import {
   defaultPortal,
   navForUser,
   pathAllows,
 } from '@pssms/permissions';
+import { currentAdminProfile } from '@pssms/api-client';
 import { AdminShell } from '@pssms/ui';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
@@ -23,6 +24,39 @@ export default function PortalsLayout({
   const [denied, setDenied] = useState(false);
   const [nav, setNav] = useState<ReturnType<typeof navForUser>>([]);
 
+  const [ready, setReady] = useState(false);
+  const [version, setVersion] = useState(0);
+  useEffect(() => {
+    let disposed = false;
+    let pending = false;
+    async function sync() {
+      const previous = getSessionUser();
+      if (!previous || pending || document.hidden) return;
+      pending = true;
+      try {
+        const profile = await currentAdminProfile();
+        const token = getToken();
+        if (disposed || !token || getSessionUser()?.id !== profile.id) return;
+        if (JSON.stringify(previous) !== JSON.stringify(profile)) {
+          setSession(token, profile);
+          setVersion(v => v + 1);
+        }
+      } catch {
+        if (!disposed && !getSessionUser()) router.replace('/login');
+      } finally {
+        pending = false;
+      }
+    }
+    void sync();
+    const timer = window.setInterval(sync, 30000);
+    window.addEventListener('focus', sync);
+    return () => {
+      disposed = true;
+      window.clearInterval(timer);
+      window.removeEventListener('focus', sync);
+    };
+  }, [router]);
+
   useEffect(() => {
     const user = getSessionUser();
     if (!user) {
@@ -33,6 +67,7 @@ export default function PortalsLayout({
       router.replace('/change-password');
       return;
     }
+    setReady(true);
     setUserName(user.fullName);
     setUserEmail(user.email);
     setUserRole(
@@ -40,12 +75,15 @@ export default function PortalsLayout({
     );
     setNav(navForUser(user));
     setDenied(!pathAllows(user, pathname));
-  }, [pathname, router]);
+  }, [pathname, router, version]);
 
   function logout() {
     clearSession();
     router.push('/login');
   }
+
+  // The nested portal menus read the browser session at mount.
+  if (!ready) return <main role="status" className="p-6 text-sm">Loading portal…</main>;
 
   if (denied) {
     return (
@@ -69,6 +107,7 @@ export default function PortalsLayout({
 
   return (
     <AdminShell
+      key={version}
       userName={userName}
       userEmail={userEmail}
       userRole={userRole}

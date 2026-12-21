@@ -89,6 +89,10 @@ export class UpdateShiftDto {
 
 /** One generated shift window in a month roster. */
 export class MonthRosterWindowDto {
+  @ApiPropertyOptional({ description: 'Use one of the selected guards for this date' })
+  @IsOptional() @IsString()
+  primaryGuardId?: string;
+
   @ApiProperty({
     example: '2026-12-01',
     description: 'Calendar date this shift starts (YYYY-MM-DD)',
@@ -257,7 +261,16 @@ export class OffDayResponseDto {
   @ApiPropertyOptional() note?: string | null;
 }
 
+export class SiteReliefDto {
+  @IsArray()
+  @IsString({ each: true })
+  guardIds!: string[];
+}
+
 export class ReplaceShiftAssignmentDto {
+  @IsOptional() @IsInt() @Min(-840) @Max(840)
+  utcOffsetMinutes?: number;
+
   @ApiProperty({ description: 'Guard profile that takes the post' })
   @IsString()
   replacementGuardId!: string;

@@ -24,6 +24,9 @@ function Chip({
   value: number | string;
   tone?: 'neutral' | 'warn' | 'ok';
 }) {
+  const section: Record<string, string> = {
+    Sites: 'Sites', Contracts: 'Contracts', Guards: 'Assigned-guards', Employees: 'Customer-employees',
+  };
   const toneCls =
     tone === 'warn'
       ? 'border-amber-200 bg-amber-50 text-amber-900'
@@ -31,7 +34,9 @@ function Chip({
         ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
         : 'border-[#e1dfdd] bg-[#faf9f8] text-[#323130]';
   return (
-    <div className={`rounded-lg border px-2.5 py-2 ${toneCls}`}>
+    <div className={`relative rounded-lg border px-2.5 py-2 ${toneCls}`}>
+      {section[label] && <a className="absolute inset-0 rounded-lg hover:ring-2 hover:ring-blue-400"
+        href={`#customer-${section[label]}`} aria-label={`Open ${label}`} />}
       <p className="text-[10px] font-semibold uppercase tracking-wide opacity-70">
         {label}
       </p>
@@ -178,7 +183,7 @@ export function CustomerOverviewPanel({
 
       <Section
         title={`Assigned guards (${overview.guards.length})`}
-        href="/operations/guards"
+        href="#customer-Assigned-guards"
         empty="No ACTIVE deployments at customer sites."
       >
         {overview.guards.length ? (
@@ -301,6 +306,7 @@ export function CustomerOverviewPanel({
       </Section>
 
       <Section
+        href="#customer-Customer-employees"
         title={`Customer employees (${overview.employees.length})`}
         empty="No customer employees registered."
       >

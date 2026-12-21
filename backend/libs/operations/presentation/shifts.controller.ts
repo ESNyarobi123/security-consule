@@ -15,6 +15,7 @@ import {
 } from '@pssms/shared';
 import { ShiftsService } from '../application/shifts.service';
 import {
+  SiteReliefDto,
   CreateShiftDto,
   GenerateMonthRosterDto,
   MonthRosterResultDto,
@@ -30,6 +31,16 @@ import {
 @Controller('operations/shifts')
 export class ShiftsController {
   constructor(private readonly service: ShiftsService) {}
+
+  @Get('relief/:siteId')
+  relief(@Param('siteId') siteId: string, @CurrentUser() user: AuthUser) {
+    return this.service.relief(siteId, user);
+  }
+
+  @Post('relief/:siteId')
+  saveRelief(@Param('siteId') siteId: string, @Body() dto: SiteReliefDto, @CurrentUser() user: AuthUser) {
+    return this.service.relief(siteId, user, dto.guardIds);
+  }
 
   @Post()
   @ApiOperation({ summary: 'Create shift with guard assignments' })

@@ -2,7 +2,7 @@
   "expo": {
     "name": "HIGHLINK Supervisor",
     "slug": "pssms-supervisor-app",
-    "version": "0.3.0",
+    "version": "0.3.1",
     "orientation": "portrait",
     "scheme": "pssms-supervisor",
     "icon": "./assets/icon.png",
@@ -32,7 +32,7 @@
         "ACCESS_COARSE_LOCATION",
         "ACCESS_FINE_LOCATION"
       ],
-      "versionCode": 3
+      "versionCode": 4
     },
     "plugins": [
       "expo-router",

@@ -1603,6 +1603,17 @@ export default function CustomersPage() {
               </button>
             </div>
 
+            {!detailLoading && !editMode && (
+              <nav aria-label="Customer sections" className="flex flex-wrap gap-1 border-b bg-slate-50 px-4 py-2">
+                {['Sites', 'Contracts', 'Assigned guards', 'Customer employees', 'Documents'].map(label =>
+                  <button key={label} type="button" className="rounded px-2 py-1 text-xs font-medium text-blue-700 hover:bg-blue-100"
+                    onClick={() => {
+                      const heading = document.getElementById('customer-' + label.replaceAll(' ', '-'));
+                      heading?.focus({ preventScroll: true });
+                      heading?.scrollIntoView({ block: 'start' });
+                    }}>{label}</button>)}
+              </nav>
+            )}
             <div className="flex-1 overflow-y-auto px-5 py-4">
               {detailLoading ? (
                 <p className="text-sm text-[#605e5c]">Loading…</p>
@@ -1920,7 +1931,7 @@ export default function CustomersPage() {
 
                   <div>
                     <div className="flex items-center justify-between gap-2">
-                      <h3 className="text-[11px] font-semibold uppercase tracking-wide text-[#605e5c]">
+                      <h3 id="customer-Sites" tabIndex={-1} className="text-[11px] font-semibold uppercase tracking-wide text-[#605e5c]">
                         Linked sites (
                         {detail.sites?.length ?? detail.siteCount ?? 0})
                       </h3>
@@ -2019,7 +2030,7 @@ export default function CustomersPage() {
 
                   <div>
                     <div className="flex items-center justify-between gap-2">
-                      <h3 className="text-[11px] font-semibold uppercase tracking-wide text-[#605e5c]">
+                      <h3 id="customer-Contracts" tabIndex={-1} className="text-[11px] font-semibold uppercase tracking-wide text-[#605e5c]">
                         Contracts ({customerContracts.length})
                       </h3>
                       <div className="flex items-center gap-3">
@@ -2194,7 +2205,7 @@ export default function CustomersPage() {
 
                   <div>
                     <div className="flex items-center justify-between gap-2">
-                      <h3 className="text-[11px] font-semibold uppercase tracking-wide text-[#605e5c]">
+                      <h3 id="customer-Assigned-guards" tabIndex={-1} className="text-[11px] font-semibold uppercase tracking-wide text-[#605e5c]">
                         Assigned guards ({assignedGuards.length})
                       </h3>
                       <div className="flex items-center gap-2">
@@ -2307,7 +2318,7 @@ export default function CustomersPage() {
 
                   <div>
                     <div className="flex items-center justify-between gap-2">
-                      <h3 className="text-[11px] font-semibold uppercase tracking-wide text-[#605e5c]">
+                      <h3 id="customer-Customer-employees" tabIndex={-1} className="text-[11px] font-semibold uppercase tracking-wide text-[#605e5c]">
                         Customer employees ({employees.length})
                       </h3>
                       <button
@@ -2551,7 +2562,7 @@ export default function CustomersPage() {
                   </div>
 
                   <div>
-                    <h3 className="text-[11px] font-semibold uppercase tracking-wide text-[#605e5c]">
+                    <h3 id="customer-Documents" tabIndex={-1} className="text-[11px] font-semibold uppercase tracking-wide text-[#605e5c]">
                       Documents ({customerDocs.length})
                     </h3>
                     <p className="mt-1 text-[11px] text-[#8a8886]">

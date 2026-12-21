@@ -29,6 +29,9 @@ export type Deployment = {
   endDate?: string | null;
 };
 
+export const listOffGuards = (siteId: string) =>
+  apiRequest<string[]>(`/operations/shifts/relief/${encodeURIComponent(siteId)}`);
+
 export async function listShifts(siteId: string): Promise<Shift[]> {
   const q = new URLSearchParams({ siteId });
   const rows = await apiRequest<Shift[]>(`/operations/shifts?${q}`);
@@ -49,10 +52,11 @@ export async function replaceAssignment(
   shiftId: string,
   assignmentId: string,
   replacementGuardId: string,
+  utcOffsetMinutes: number,
 ): Promise<Shift> {
   return apiRequest<Shift>(
     `/operations/shifts/${shiftId}/assignments/${assignmentId}/replace`,
-    { method: 'POST', body: { replacementGuardId } },
+    { method: 'POST', body: { replacementGuardId, utcOffsetMinutes } },
   );
 }
 

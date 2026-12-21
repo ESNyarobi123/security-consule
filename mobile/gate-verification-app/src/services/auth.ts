@@ -19,7 +19,7 @@ type LoginResponse = {
   };
 };
 
-const GATE_APP_ROLES = new Set(['GATE_OFFICER', 'SUPER_ADMIN']);
+export const GATE_APP_ROLES = new Set(['GATE_OFFICER', 'SUPER_ADMIN']);
 
 export async function login(
   email: string,

@@ -65,3 +65,7 @@ export async function clearSession(): Promise<void> {
   await SecureStore.deleteItemAsync(REFRESH_TOKEN_KEY);
   await SecureStore.deleteItemAsync(USER_JSON_KEY);
 }
+
+export async function updateStoredUser(user: GateUser) {
+  await SecureStore.setItemAsync(USER_JSON_KEY, JSON.stringify(user));
+}

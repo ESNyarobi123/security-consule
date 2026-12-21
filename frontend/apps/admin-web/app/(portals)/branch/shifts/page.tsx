@@ -3,6 +3,7 @@
 import {
   ALERTNESS_FREQUENCY_CHOICES,
   SHIFT_DURATION_PRESETS_H,
+  siteRelief, transferGuard,
   createShift,
   deleteShift,
   generateMonthRoster,
@@ -50,6 +51,7 @@ export default function BranchShiftsPage() {
   const [error, setError] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<Shift | null>(null);
+  const [coverage, setCoverage] = useState<{shift?: Shift; assignmentId?: string} | null>(null);
   const [monthOpen, setMonthOpen] = useState(false);
 
   const refresh = useCallback(async () => {
@@ -110,6 +112,11 @@ export default function BranchShiftsPage() {
           </button>
           <button
             type="button"
+            className={btnSecondary}
+            onClick={() => setCoverage({})}
+          >Off guards</button>
+          <a className={btnSecondary} href="/branch/off-days">Off days</a>
+          <button type="button"
             onClick={() => setMonthOpen(true)}
             className={btnSecondary}
           >
@@ -185,9 +192,15 @@ export default function BranchShiftsPage() {
                 key: 'assignments',
                 label: 'Team',
                 render: (r) => (
-                  <span className="text-xs text-[#605e5c]">
-                    {(r.assignments ?? []).length} assigned
-                  </span>
+                  <div className="min-w-44 space-y-1 text-xs">
+                    {(r.assignments ?? []).filter(a => a.status !== 'REPLACED').map(a =>
+                      <div key={a.id} className="flex items-center justify-between gap-3">
+                        <span>{a.fullName || guards.find(g => g.id === a.guardId)?.fullName || a.employeeNumber || 'Staff'}</span>
+                        {a.guardId && ['ASSIGNED','CONFIRMED'].includes(a.status) && ['SCHEDULED','ACTIVE'].includes(r.status) &&
+                          <button className="rounded bg-blue-50 px-2 py-1 font-medium text-blue-700 hover:bg-blue-100"
+                            onClick={() => setCoverage({shift:r, assignmentId:a.id})}>Transfer</button>}
+                      </div>)}
+                  </div>
                 ),
               },
               {
@@ -241,6 +254,8 @@ export default function BranchShiftsPage() {
         />
       ) : null}
 
+      {coverage && <CoverageModal {...coverage} sites={sites} guards={guards}
+        close={() => setCoverage(null)} refresh={refresh} />}
       {monthOpen ? (
         <GenerateMonthModal
           guards={guards}
@@ -673,6 +688,7 @@ function GenerateMonthModal({
 }) {
   const [siteId, setSiteId] = useState(sites[0]?.id ?? '');
   const [name, setName] = useState('Day Shift');
+  const [byDate, setByDate] = useState<Record<string, string>>({});
   const [month, setMonth] = useState(currentMonth());
   const [startTime, setStartTime] = useState('08:00');
   const [durationHours, setDurationHours] = useState(12);
@@ -761,6 +777,7 @@ function GenerateMonthModal({
       );
       return {
         date: key,
+        primaryGuardId: guardIds.includes(byDate[key] ?? '') ? byDate[key] : undefined,
         startAt: startLocal.toISOString(),
         endAt: endLocal.toISOString(),
         utcOffsetMinutes: startLocal.getTimezoneOffset(),
@@ -807,6 +824,19 @@ function GenerateMonthModal({
               skipped {result.skipped} day
               {result.skipped === 1 ? '' : 's'}.
             </p>
+            <details className="mt-2 text-xs">
+              <summary className="cursor-pointer font-medium">Review assigned guards by date</summary>
+              <ul className="mt-2 max-h-44 divide-y overflow-auto">
+                {result.days.filter(day => day.status === 'CREATED').map(day =>
+                  <li key={day.date} className="flex justify-between gap-2 py-1">
+                    <span>{day.date}</span>
+                    <span>{day.guardIds?.map(id => {
+                      const guard = guards.find(g => g.id === id);
+                      return guard?.fullName || guard?.employeeNumber || shortId(id);
+                    }).join(', ') || 'Staff only'}</span>
+                  </li>)}
+              </ul>
+            </details>
             {skipped.length > 0 ? (
               <ul className="mt-1 max-h-40 space-y-0.5 overflow-y-auto text-[11px] text-emerald-900/80">
                 {skipped.slice(0, 12).map((d) => (
@@ -828,7 +858,7 @@ function GenerateMonthModal({
           <select
             className={`${inputCls} mt-1`}
             value={siteId}
-            onChange={(e) => setSiteId(e.target.value)}
+            onChange={(e) => { setSiteId(e.target.value); setByDate({}); }}
             required
           >
             {sites.map((s) => (
@@ -924,8 +954,7 @@ function GenerateMonthModal({
           </div>
           <p className="mt-1 text-[11px] text-[#8a8886]">
             {dates.length} day{dates.length === 1 ? '' : 's'} selected in{' '}
-            {month}. Guards on an off day (or already rostered) are left out of
-            that day; the report shows every skipped day.
+            {month}. Guards on an off day (or already rostered) are omitted. Available off guards registered at this site cover rest days automatically.
           </p>
         </div>
         <label className="block text-xs font-medium text-[#605e5c]">
@@ -964,6 +993,22 @@ function GenerateMonthModal({
             ) : null}
           </div>
         </fieldset>
+        {guardIds.length > 1 && <details className="rounded border p-3 text-xs">
+          <summary className="cursor-pointer font-semibold text-blue-700">Assign different guards by date</summary>
+          <p className="my-2">Each date uses all selected guards unless you choose one here. Staff assignments stay the same.</p>
+          <div className="max-h-56 space-y-2 overflow-auto">
+            {dates.map(({key}) =>
+              <label key={key} className="flex items-center gap-3">
+                {key}
+                <select className={inputCls} value={guardIds.includes(byDate[key] ?? '') ? byDate[key] : ''}
+                  onChange={e => setByDate({...byDate, [key]: e.target.value})}>
+                  <option value="">All selected guards</option>
+                  {guards.filter(g => guardIds.includes(g.id)).map(g =>
+                    <option key={g.id} value={g.id}>{g.employeeNumber} {g.fullName}</option>)}
+                </select>
+              </label>)}
+          </div>
+        </details>}
         <fieldset>
           <legend className="text-xs font-medium text-[#605e5c]">
             Staff (non-guards)
@@ -1015,4 +1060,68 @@ function GenerateMonthModal({
       </form>
     </Modal>
   );
+}
+
+function CoverageModal({shift, assignmentId, sites, guards, close, refresh}: {
+  shift?: Shift; assignmentId?: string; sites: Site[]; guards: Guard[];
+  close: () => void; refresh: () => Promise<void>;
+}) {
+  const [site, setSite] = useState(shift?.siteId ?? sites[0]?.id ?? '');
+  const [pool, setPool] = useState<string[] | null>(null);
+  const [replacement, setReplacement] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let active = true;
+    if (site) siteRelief(site).then(ids => {
+      if (active) setPool(ids);
+    }).catch(err => { if (active) setError(formatApiError(err)); });
+    return () => { active = false; };
+  }, [site]);
+  async function save() {
+    if (!pool || !site || busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      if (shift && assignmentId) {
+        await transferGuard(shift, assignmentId, replacement);
+        await refresh();
+      } else {
+        await siteRelief(site, pool);
+      }
+      close();
+    } catch (err) {
+      setError(formatApiError(err));
+      setBusy(false);
+    }
+  }
+  const outgoing = shift?.assignments?.find(a => a.id === assignmentId);
+  return <Modal title={shift ? 'Transfer guard' : 'Register off guards'} onClose={busy ? () => {} : close}>
+    <div className="space-y-4 text-sm">
+      {shift ? <div className="rounded bg-blue-50 p-3">
+        <strong>{shift.name} · {sites.find(s => s.id === site)?.name}</strong>
+        <p>{formatDateTime(shift.startAt)} – {formatDateTime(shift.endAt)}</p>
+        <p>Replacing {outgoing?.employeeNumber || outgoing?.guardId} for this shift only. Choose a deployed guard or a registered off guard.</p>
+      </div> : <label className="block">Site
+        <select className={inputCls} value={site} disabled={busy} onChange={e => {
+          setPool(null); setError(''); setSite(e.target.value);
+        }}>{sites.map(s => <option key={s.id} value={s.id}>{s.code} — {s.name}</option>)}</select>
+      </label>}
+      {error && <p role="alert" className="text-red-700">{error}</p>}
+      {!shift && <p>Selected guards cover off days when generating new monthly rosters for this site. Existing shifts stay unchanged.</p>}
+      {pool ? <div className="max-h-64 divide-y overflow-auto rounded border">
+        {guards.filter(g => !shift || !shift.assignments?.some(a => a.guardId === g.id && a.status !== 'REPLACED')).map(g =>
+          <label key={g.id} className="flex items-center gap-2 p-2 hover:bg-blue-50">
+            <input type={shift ? 'radio' : 'checkbox'} name="coverage" disabled={busy}
+              checked={shift ? replacement === g.id : pool.includes(g.id)}
+              onChange={() => shift ? setReplacement(g.id) : setPool(pool.includes(g.id) ? pool.filter(id => id !== g.id) : [...pool,g.id])}/>
+            {g.employeeNumber} {g.fullName} <small>{g.status}</small>
+            {shift && pool.includes(g.id) && <span className="text-blue-700">Off guard</span>}
+          </label>)}
+      </div> : !error && <p>{site ? 'Loading guards…' : 'No site available'}</p>}
+      <button className={btnPrimary} disabled={busy || !pool || (!!shift && !replacement)} onClick={save}>
+        {busy ? 'Saving…' : shift ? 'Confirm transfer' : `Save off guards (${pool?.length ?? 0})`}
+      </button>
+    </div>
+  </Modal>;
 }

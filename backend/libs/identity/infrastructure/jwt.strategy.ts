@@ -1,4 +1,5 @@
-import { Injectable, Logger, UnauthorizedException } from '@nestjs/common';
+import { AuthService } from "../application/auth.service";
+import { ForbiddenException, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PassportStrategy } from '@nestjs/passport';
 import { AuthUser, PrismaService } from '@pssms/shared';
@@ -24,6 +25,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     config: ConfigService,
     private readonly oidc: OidcConfigService,
     private readonly keycloakMapper: KeycloakUserMapperService,
+    private readonly auth: AuthService,
     private readonly prisma: PrismaService,
   ) {
     const issuer = oidc.getIssuer();
@@ -155,20 +157,17 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       );
     }
 
-    return this.withBranchSites({
-      id: payload.sub ?? payload.id,
-      email: payload.email,
-      organizationId: payload.organizationId,
-      fullName: payload.fullName,
-      roles: payload.roles ?? [],
-      permissions: payload.permissions ?? [],
-      allowedBranchIds: payload.allowedBranchIds ?? [],
-      allowedSiteIds: payload.allowedSiteIds ?? [],
-      customerId: payload.customerId ?? null,
-      supplierId: payload.supplierId ?? null,
-      b2bPartnerId: payload.b2bPartnerId ?? null,
-      mustChangePassword: payload.mustChangePassword === true,
-    });
+    // Local access tokens identify the account. Resolve mutable grants on every request.
+    const id = payload.sub ?? payload.id;
+    if (!id) throw new UnauthorizedException();
+    try {
+      const profile = await this.auth.loadProfile(id);
+      if (profile.organizationId !== payload.organizationId) throw new UnauthorizedException();
+      return profile;
+    } catch (err) {
+      if (err instanceof ForbiddenException) throw new UnauthorizedException('Account inactive');
+      throw err;
+    }
   }
 
   /**

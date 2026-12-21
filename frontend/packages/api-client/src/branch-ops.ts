@@ -561,6 +561,7 @@ export const deleteShift = (id: string, token?: string) =>
 
 /** One shift window in a month roster. */
 export type MonthRosterWindow = {
+  primaryGuardId?: string;
   date: string;
   startAt: string;
   endAt: string;
@@ -1526,3 +1527,16 @@ export const requestBranchPettyCash = (
   );
 
 
+
+export const currentAdminProfile = () =>
+  coreFetch<import('@pssms/auth').SessionUser>('/api/v1/auth/me');
+
+export const siteRelief = (siteId: string, guardIds?: string[]) =>
+  coreFetch<string[]>(`/api/v1/operations/shifts/relief/${encodeURIComponent(siteId)}`,
+    guardIds ? { method: 'POST', body: JSON.stringify({ guardIds }) } : {});
+
+export const transferGuard = (shift: Shift, assignmentId: string, replacementGuardId: string) =>
+  coreFetch<Shift>(`/api/v1/operations/shifts/${shift.id}/assignments/${assignmentId}/replace`, {
+    method: 'POST',
+    body: JSON.stringify({ replacementGuardId, utcOffsetMinutes: new Date(shift.startAt).getTimezoneOffset() }),
+  });

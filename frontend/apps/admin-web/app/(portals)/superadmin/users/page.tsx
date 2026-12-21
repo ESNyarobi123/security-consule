@@ -866,11 +866,9 @@ export default function SuperAdminUsersPage() {
       )}
 
       <p className="text-xs text-slate-400">
-        Gated by <code className="text-slate-500">users.manage</code>. Privileged
-        roles (SUPER_ADMIN/GM/CEO/CMD/CISO) follow elevation ceiling A6. Site/branch
-        ACL applies on next login/refresh (A7). Role/suspend/reactivate for IT/CISO go
-        through GM approval (M5-E/F/G). Password/MFA reset (M5-I/J). Org password
-        policy editable by SUPER_ADMIN/GM (M5-K). Deferred: full SysAdmin→CMD matrix.
+        Site and branch permissions take effect on the next request. Open portals
+        and apps refresh account details within 30 seconds while online. Changes
+        requiring approval take effect after approval.
       </p>
 
       {showCreate ? (

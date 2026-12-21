@@ -508,6 +508,32 @@ export class ShiftsService {
     return { deleted: true, id };
   }
 
+  async relief(siteId: string, user: AuthUser, ids?: string[]) {
+    assertSiteAccess(user, siteId);
+    const scope = { siteId, organizationId: user.organizationId };
+    const site = await this.prisma.site.findFirst({
+      where: { id: siteId, organizationId: user.organizationId }, select: { id: true },
+    });
+    if (!site) throw new NotFoundException('Site not found');
+    if (ids !== undefined) {
+      const guardIds = [...new Set(ids)];
+      await this.assertMonthAssignees(guardIds, [], undefined, user);
+      await this.prisma.$transaction(async tx => {
+        await tx.siteReliefGuard.deleteMany({ where: scope });
+        if (guardIds.length) await tx.siteReliefGuard.createMany({
+          data: guardIds.map(guardId => ({ ...scope, guardId })),
+        });
+      }, { isolationLevel: 'Serializable' });
+      await this.audit.record({
+        organizationId: user.organizationId, actorId: user.id, action: 'site.relief.updated',
+        resourceType: 'Site', resourceId: siteId, after: { guardIds },
+      });
+      return guardIds;
+    }
+    const rows = await this.prisma.siteReliefGuard.findMany({ where: scope, orderBy: { guardId: 'asc' } });
+    return rows.map(row => row.guardId);
+  }
+
   /**
    * Month roster — one shift per supplied window. Guards on an off day (or
    * already rostered in that window) are left out of that day; a day with no
@@ -586,12 +612,22 @@ export class ShiftsService {
       user,
     );
 
+    if (windows.some(w => w.primaryGuardId && !uniqueGuardIds.includes(w.primaryGuardId))) {
+      throw new BadRequestException('Date assignments must use the selected roster guards');
+    }
+    const registered = await this.relief(dto.siteId, user);
+    const relief = await this.prisma.guardProfile.findMany({
+      where: { organizationId: user.organizationId, id: { in: registered, notIn: uniqueGuardIds },
+        status: { notIn: [...DUTY_BLOCKING_GUARD_STATUSES] } },
+      select: { id: true }, orderBy: { employeeNumber: 'asc' },
+    });
+    const candidates = [...uniqueGuardIds, ...relief.map(g => g.id)];
     const minStart = Math.min(...windows.map((w) => w.startAt.getTime()));
     const maxEnd = Math.max(...windows.map((w) => w.endAt.getTime()));
 
     const offRows = await this.prisma.guardOffDay.findMany({
       where: {
-        guardId: { in: uniqueGuardIds },
+        guardId: { in: candidates },
         date: {
           gte: new Date(minStart - 48 * 3_600_000),
           lte: new Date(maxEnd + 48 * 3_600_000),
@@ -609,10 +645,10 @@ export class ShiftsService {
 
     const guardIntervals = new Map<string, Interval[]>();
     const employeeIntervals = new Map<string, Interval[]>();
-    if (uniqueGuardIds.length > 0) {
+    if (candidates.length > 0) {
       const rows = await this.prisma.shiftAssignment.findMany({
         where: {
-          guardId: { in: uniqueGuardIds },
+          guardId: { in: candidates },
           status: { not: AssignmentStatus.REPLACED },
           shift: {
             organizationId: user.organizationId,
@@ -693,11 +729,20 @@ export class ShiftsService {
         endMs,
         window.utcOffsetMinutes,
       );
-      const eligibleGuards = uniqueGuardIds.filter((id) => {
+      const scheduled = window.primaryGuardId ? [window.primaryGuardId] : uniqueGuardIds;
+      const eligibleGuards = scheduled.filter((id) => {
         const off = offByGuard.get(id);
         if (off && keys.some((k) => off.has(k))) return false;
         return !overlapsAny(guardIntervals.get(id), startMs, endMs);
       });
+      let missing = scheduled.filter(id => keys.some(k => offByGuard.get(id)?.has(k))).length;
+      for (const { id } of relief) {
+        if (!missing) break;
+        if (keys.some(k => offByGuard.get(id)?.has(k)) ||
+            overlapsAny(guardIntervals.get(id), startMs, endMs)) continue;
+        eligibleGuards.push(id);
+        missing--;
+      }
       const eligibleEmployees = uniqueEmployeeIds.filter(
         (id) => !overlapsAny(employeeIntervals.get(id), startMs, endMs),
       );
@@ -1016,6 +1061,9 @@ export class ShiftsService {
         `Cannot replace assignment in status ${assignment.status}`,
       );
     }
+    if (!assignment.guardId || shift.status === 'COMPLETED' || shift.status === 'CANCELLED') {
+      throw new BadRequestException('Select a guard on a scheduled or active shift');
+    }
     if (dto.replacementGuardId === assignment.guardId) {
       throw new BadRequestException('Replacement must be a different guard');
     }
@@ -1052,11 +1100,11 @@ export class ShiftsService {
       },
       select: { id: true },
     });
-    if (!activeAtSite) {
+    if (!activeAtSite && !(await this.relief(shift.siteId, user)).includes(replacement.id)) {
       throw new BadRequestException({
         error: 'REPLACEMENT_NOT_DEPLOYED_AT_SITE',
         message:
-          'Replacement must have an ACTIVE deployment at this shift site',
+          'Replacement must be deployed or registered as an off guard at this site',
       });
     }
 
@@ -1074,10 +1122,21 @@ export class ShiftsService {
     }
 
     await this.prisma.$transaction(async (tx) => {
-      await tx.shiftAssignment.update({
-        where: { id: assignment.id },
+      const keys = localDateKeys(shift.startAt.getTime(), shift.endAt.getTime(), dto.utcOffsetMinutes ?? 0);
+      const off = await tx.guardOffDay.findFirst({ where: {
+        guardId: replacement.id, date: { in: keys.map(key => new Date(key)) },
+      } });
+      if (off) throw new BadRequestException('Replacement guard is off during this shift');
+      const conflict = await tx.shiftAssignment.findFirst({ where: {
+        guardId: replacement.id, status: { not: AssignmentStatus.REPLACED },
+        shift: { status: { not: 'CANCELLED' }, startAt: { lt: shift.endAt }, endAt: { gt: shift.startAt } },
+      } });
+      if (conflict) throw new BadRequestException('Replacement guard already has an overlapping shift');
+      const changed = await tx.shiftAssignment.updateMany({
+        where: { id: assignment.id, status: assignment.status },
         data: { status: AssignmentStatus.REPLACED },
       });
+      if (!changed.count) throw new BadRequestException('Assignment changed. Refresh the roster.');
       if (already) {
         await tx.shiftAssignment.update({
           where: { id: already.id },
@@ -1097,7 +1156,7 @@ export class ShiftsService {
           },
         });
       }
-    });
+    }, { isolationLevel: 'Serializable' });
 
     await this.audit.record({
       organizationId: user.organizationId,

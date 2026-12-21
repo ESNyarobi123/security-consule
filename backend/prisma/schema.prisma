@@ -256,6 +256,7 @@ model Department {
 }
 
 model Site {
+  reliefGuards SiteReliefGuard[]
   id             String       @id @default(uuid())
   organizationId String       @map("organization_id")
   branchId       String       @map("branch_id")
@@ -746,6 +747,7 @@ model AuditLog {
 }
 
 model GuardProfile {
+  reliefSites SiteReliefGuard[]
   id                     String            @id @default(uuid())
   organizationId         String            @map("organization_id")
   userId                 String            @map("user_id")
@@ -4169,4 +4171,16 @@ enum RiskStatus {
   CLOSED
 
   @@schema("compliance")
+}
+
+model SiteReliefGuard {
+  site Site @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  guard GuardProfile @relation(fields: [guardId], references: [id], onDelete: Cascade)
+  organizationId String @map("organization_id")
+  siteId String @map("site_id")
+  guardId String @map("guard_id")
+
+  @@id([organizationId, siteId, guardId])
+  @@map("site_relief_guards")
+  @@schema("operations")
 }

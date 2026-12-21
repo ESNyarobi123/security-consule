@@ -1,3 +1,5 @@
+import { AppState } from 'react-native';
+import { apiRequest } from '@/services/api';
 import {
   createContext,
   useCallback,
@@ -9,6 +11,7 @@ import {
 } from 'react';
 import {
   getAccessToken,
+  updateStoredUser,
   getStoredUser,
   onSessionInvalid,
   type GuardUser,
@@ -61,6 +64,44 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null);
     setToken(null);
   }, []);
+
+  useEffect(() => {
+    if (!user || !token) return;
+    let disposed = false;
+    let pending = false;
+    async function sync() {
+      if (!user || pending || AppState.currentState !== 'active') return;
+      pending = true;
+      try {
+        const profile = await apiRequest<GuardUser>('/auth/me');
+        const current = await getAccessToken();
+        if (!current || disposed || profile.id !== user.id) return;
+        const next = {
+          id: profile.id, fullName: profile.fullName, email: profile.email,
+          organizationId: profile.organizationId, roles: profile.roles,
+        };
+        if (JSON.stringify(next) !== JSON.stringify(user)) {
+          await updateStoredUser(next);
+          if (!disposed) setUser(next);
+        }
+        if (!disposed) setToken(current);
+      } catch {
+        // Keep the offline profile. The API layer handles revoked sessions.
+      } finally {
+        pending = false;
+      }
+    }
+    void sync();
+    const timer = setInterval(sync, 30000);
+    const sub = AppState.addEventListener('change', state => {
+      if (state === 'active') void sync();
+    });
+    return () => {
+      disposed = true;
+      clearInterval(timer);
+      sub.remove();
+    };
+  }, [user, token, logout]);
 
   const value = useMemo(
     () => ({ ready, user, token, login, logout, refreshSession }),

@@ -35,6 +35,8 @@ export default function OffDaysPage() {
   const [guards, setGuards] = useState<Guard[]>([]);
   const [month, setMonth] = useState(currentMonth());
   const [guardIds, setGuardIds] = useState<string[]>([]);
+  const [quota, setQuota] = useState<number | null>(null);
+  const limit = quota ?? MAX_OFF_DAYS;
   const [selectedDays, setSelectedDays] = useState<number[]>([]);
   const [rows, setRows] = useState<OffDay[]>([]);
   const [loading, setLoading] = useState(false);
@@ -84,7 +86,7 @@ export default function OffDaysPage() {
   function toggleDay(day: number) {
     setSelectedDays((prev) => {
       if (prev.includes(day)) return prev.filter((d) => d !== day);
-      if (prev.length >= MAX_OFF_DAYS) return prev;
+      if (prev.length >= limit) return prev;
       return [...prev, day].sort((a, b) => a - b);
     });
     setInfo(null);
@@ -97,7 +99,7 @@ export default function OffDaysPage() {
       ? guardIds.filter((x) => x !== id)
       : [...guardIds, id];
     setGuardIds(next);
-    if (next.length === 1) {
+    if (next.length === 1 && quota === null) {
       setSelectedDays(
         [...(offByGuard.get(next[0]!) ?? new Set<number>())].sort(
           (a, b) => a - b,
@@ -107,6 +109,7 @@ export default function OffDaysPage() {
   }
 
   function editGuard(guard: Guard) {
+    setQuota(null);
     setGuardIds([guard.id]);
     setSelectedDays(
       [...(offByGuard.get(guard.id) ?? new Set<number>())].sort(
@@ -127,10 +130,10 @@ export default function OffDaysPage() {
         days.push(day);
       }
     }
-    setSelectedDays(days.slice(0, MAX_OFF_DAYS));
-    if (days.length > MAX_OFF_DAYS) {
+    setSelectedDays(days.slice(0, limit));
+    if (days.length > limit) {
       setInfo(
-        `${days.length} ${WEEKDAYS.find((w) => w.value === weekday)?.label}s in ${month} — the first ${MAX_OFF_DAYS} are selected. Adjust manually if needed.`,
+        `${days.length} ${WEEKDAYS.find((w) => w.value === weekday)?.label}s in ${month} — the first ${limit} are selected. Adjust manually if needed.`,
       );
     } else {
       setInfo(null);
@@ -139,6 +142,11 @@ export default function OffDaysPage() {
   }
 
   async function save() {
+    if (quota !== null && selectedDays.length !== quota) {
+      setError(`Select exactly ${quota} dates for this month.`);
+      return;
+    }
+    if (!selectedDays.length && guardIds.length && !window.confirm(`Clear all off days for ${guardIds.length} guard(s) in ${month}?`)) return;
     if (guardIds.length === 0) {
       setError('Select at least one guard.');
       return;
@@ -225,14 +233,26 @@ export default function OffDaysPage() {
             value={month}
             onChange={(e) => {
               setMonth(e.target.value);
-              setSelectedDays([]);
+              setSelectedDays([]); setQuota(null);
               setResults(null);
               setInfo(null);
             }}
           />
         </label>
+        <label className="text-xs font-medium">Off days per month
+          <select className="ml-2 rounded border p-2" value={quota ?? ''} onChange={e => {
+            const count = e.target.value === '' ? null : Number(e.target.value);
+            setQuota(count);
+            setSelectedDays(days => days.slice(0, count ?? MAX_OFF_DAYS));
+            setError(null);
+            setInfo(null);
+          }}>
+            <option value="">Choose dates freely</option>
+            {[0,1,2,3,4].map(n => <option key={n} value={n}>{n}</option>)}
+          </select>
+        </label>
         <span className="rounded-full bg-[#eff6fc] px-2 py-0.5 text-[11px] font-semibold text-[#0067b8] ring-1 ring-[#c7e0f4]">
-          {selectedDays.length}/{MAX_OFF_DAYS} days selected
+          {selectedDays.length}/{limit} days selected
         </span>
         <span className="rounded-full bg-[#f3f2f1] px-2 py-0.5 text-[11px] font-semibold text-[#605e5c]">
           {guardIds.length} guard{guardIds.length === 1 ? '' : 's'} selected
@@ -293,7 +313,7 @@ export default function OffDaysPage() {
             <div className="mb-2 flex items-center gap-2">
               <CalendarDays className="h-4 w-4 text-[#0078d4]" />
               <p className="text-[13px] font-semibold text-[#1b1a19]">
-                Pick up to {MAX_OFF_DAYS} days in {month}
+                Pick up to {limit} days in {month}
               </p>
             </div>
             <div className="grid grid-cols-7 gap-1">
@@ -304,6 +324,8 @@ export default function OffDaysPage() {
                     <button
                       key={day}
                       type="button"
+                      disabled={!active && selectedDays.length >= limit}
+                      aria-pressed={active}
                       onClick={() => toggleDay(day)}
                       className={`rounded-md py-1.5 text-[11px] font-medium transition ${
                         active

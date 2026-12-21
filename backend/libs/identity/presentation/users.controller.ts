@@ -194,7 +194,7 @@ export class UsersController {
   @ApiOperation({
     summary: 'Replace site/branch ACL for a staff user (Module 5-D)',
     description:
-      'Replaces UserBranchAccess + UserSiteAccess. JWT site scope refreshes on next login/refresh (A7). Audited.',
+      'Replaces UserBranchAccess + UserSiteAccess. Local account access updates on the next authenticated request. Audited.',
   })
   @ApiOkResponse({ type: UserAccessResponseDto })
   setAccess(
