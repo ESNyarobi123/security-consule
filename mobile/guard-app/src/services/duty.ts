@@ -1,7 +1,11 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { apiRequest } from '@/services/api';
 
-const DUTY_CACHE_KEY = 'pssms.guard.duty';
+/**
+ * v2 — the cache is an OFFLINE FALLBACK only. Server truth always wins when
+ * reachable, so deleted sites / stale assignments disappear on next open.
+ */
+const DUTY_CACHE_KEY = 'pssms.guard.duty.v2';
 
 export type GuardDutySite = {
   id: string;
@@ -43,17 +47,13 @@ export async function getCachedDuty(): Promise<GuardDuty | null> {
   }
 }
 
-export async function getMyDuty(forceRefresh = false): Promise<GuardDuty> {
-  if (!forceRefresh) {
-    const cached = await getCachedDuty();
-    if (cached?.guardId) return cached;
-  }
-
+export async function getMyDuty(_forceRefresh = false): Promise<GuardDuty> {
   try {
     const duty = await apiRequest<GuardDuty>('/attendance/me/duty');
     await AsyncStorage.setItem(DUTY_CACHE_KEY, JSON.stringify(duty));
     return duty;
   } catch (err) {
+    // Offline / server unreachable — fall back to the last known duty.
     const cached = await getCachedDuty();
     if (cached?.guardId) return cached;
     throw err;

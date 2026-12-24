@@ -1242,7 +1242,11 @@ export class AttendanceService {
     } | null = null;
     if (deployment) {
       site = await this.prisma.site.findFirst({
-        where: { id: deployment.siteId, organizationId: user.organizationId },
+        where: {
+          id: deployment.siteId,
+          organizationId: user.organizationId,
+          isActive: true,
+        },
         select: siteSelect,
       });
     }
