@@ -64,7 +64,7 @@ export default function BranchAlertsPage() {
   const guardLabel = (id?: string | null) => {
     if (!id) return '—';
     const g = guards.find((x) => x.id === id);
-    return g ? g.employeeNumber : shortId(id);
+    return g ? g.fullName || g.employeeNumber : shortId(id);
   };
   const siteLabel = (id: string) => {
     const s = sites.find((x) => x.id === id);
@@ -159,7 +159,7 @@ export default function BranchAlertsPage() {
                 key: 'guardId',
                 label: 'Guard',
                 render: (r) => (
-                  <span className="font-mono text-sm">
+                  <span className="text-sm">
                     {guardLabel(r.guardId)}
                   </span>
                 ),

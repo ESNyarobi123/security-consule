@@ -108,7 +108,7 @@ export default function OperationsGuardsPage() {
       next === 'TERMINATED' &&
       typeof window !== 'undefined' &&
       !window.confirm(
-        `Mark ${guard.employeeNumber} as TERMINATED? Active deployments end and this cannot be reversed from ops.`,
+        `Mark ${guard.fullName || guard.employeeNumber} (${guard.employeeNumber}) as TERMINATED? Active deployments end and this cannot be reversed from ops.`,
       )
     ) {
       return;
@@ -116,7 +116,7 @@ export default function OperationsGuardsPage() {
     let reason: string | undefined;
     if (next === 'ABSENT' && typeof window !== 'undefined') {
       const entered = window.prompt(
-        `Mark ${guard.employeeNumber} ABSENT? Optional reason (closes any open clock-in):`,
+        `Mark ${guard.fullName || guard.employeeNumber} (${guard.employeeNumber}) ABSENT? Optional reason (closes any open clock-in):`,
         '',
       );
       if (entered === null) return;
@@ -138,7 +138,9 @@ export default function OperationsGuardsPage() {
           bits.push(`cancelled ${cancelled} alertness check(s)`);
         }
         if (bits.length) {
-          setNotice(`${guard.employeeNumber}: ${bits.join('; ')}.`);
+          setNotice(
+            `${guard.fullName || guard.employeeNumber} (${guard.employeeNumber}): ${bits.join('; ')}.`,
+          );
         }
       }
       await load();
@@ -519,25 +521,21 @@ export default function OperationsGuardsPage() {
                 emptyMessage="No guards match."
                 columns={[
                   {
-                    key: 'employeeNumber',
-                    label: 'Guard #',
-                    render: (r) => (
-                      <button
-                        type="button"
-                        onClick={() => setFocus(r)}
-                        className="text-left font-medium text-[#0078d4] hover:underline"
-                      >
-                        {r.employeeNumber}
-                      </button>
-                    ),
-                  },
-                  {
                     key: 'fullName',
-                    label: 'Name',
+                    label: 'Guard',
                     render: (r) => (
-                      <span className="text-[#323130]">
-                        {r.fullName?.trim() || '—'}
-                      </span>
+                      <div className="min-w-0">
+                        <button
+                          type="button"
+                          onClick={() => setFocus(r)}
+                          className="text-left font-medium text-[#0078d4] hover:underline"
+                        >
+                          {r.fullName?.trim() || r.employeeNumber}
+                        </button>
+                        <p className="font-mono text-[11px] text-[#8a8886]">
+                          {r.employeeNumber}
+                        </p>
+                      </div>
                     ),
                   },
                   {
@@ -604,7 +602,7 @@ export default function OperationsGuardsPage() {
                             void setGuardStatus(r, e.target.value)
                           }
                           className="max-w-[9rem] rounded border border-[#e1dfdd] bg-white px-1.5 py-1 text-[11px] font-medium text-[#323130] disabled:opacity-50"
-                          aria-label={`Status for ${r.employeeNumber}`}
+                          aria-label={`Status for ${r.fullName?.trim() || r.employeeNumber} (${r.employeeNumber})`}
                         >
                           <option value={r.status}>{r.status}</option>
                           {(r.allowedNextStatuses ?? []).map((s) => (

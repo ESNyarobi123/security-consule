@@ -162,6 +162,15 @@ function BranchSitesContent() {
     [branchMap],
   );
 
+  /** Customer name for linked sites — name first, code in parens. */
+  const customerLabel = useCallback(
+    (customerId: string) => {
+      const c = customers.find((x) => x.id === customerId);
+      return c ? `${c.name} (${c.code})` : null;
+    },
+    [customers],
+  );
+
   const counts = useMemo(() => {
     const c = {
       all: rows.length,
@@ -282,6 +291,7 @@ function BranchSitesContent() {
         rows={filtered}
         loading={loading}
         branchLabel={branchLabel}
+        customerLabel={customerLabel}
         onEdit={canCreateSite ? (site) => setEditing(site) : undefined}
         onDelete={
           canCreateSite

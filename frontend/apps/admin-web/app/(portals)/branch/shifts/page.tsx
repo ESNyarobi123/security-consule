@@ -466,8 +466,12 @@ function CreateShiftModal({
                   checked={guardIds.includes(g.id)}
                   onChange={() => toggleGuard(g.id)}
                 />
-                <span className="font-mono">{g.employeeNumber}</span>
-                <span className="text-[#a19f9d]">({g.status})</span>
+                <span className="flex min-w-0 flex-col">
+                  <span>{g.fullName || g.employeeNumber}</span>
+                  <span className="font-mono text-[10px] text-[#a19f9d]">
+                    {g.employeeNumber} · {g.status}
+                  </span>
+                </span>
               </label>
             ))}
             {guards.length === 0 ? (
@@ -490,8 +494,12 @@ function CreateShiftModal({
                   checked={employeeIds.includes(m.id)}
                   onChange={() => toggleStaff(m.id)}
                 />
-                <span className="font-mono">{m.employeeNumber}</span>
-                <span>{m.fullName}</span>
+                <span className="flex min-w-0 flex-col">
+                  <span>{m.fullName}</span>
+                  <span className="font-mono text-[10px] text-[#a19f9d]">
+                    {m.employeeNumber}
+                  </span>
+                </span>
               </label>
             ))}
             {staff.length === 0 ? (
@@ -984,8 +992,12 @@ function GenerateMonthModal({
                   checked={guardIds.includes(g.id)}
                   onChange={() => toggleGuard(g.id)}
                 />
-                <span className="font-mono">{g.employeeNumber}</span>
-                <span className="text-[#a19f9d]">({g.status})</span>
+                <span className="flex min-w-0 flex-col">
+                  <span>{g.fullName || g.employeeNumber}</span>
+                  <span className="font-mono text-[10px] text-[#a19f9d]">
+                    {g.employeeNumber} · {g.status}
+                  </span>
+                </span>
               </label>
             ))}
             {guards.length === 0 ? (
@@ -1004,7 +1016,7 @@ function GenerateMonthModal({
                   onChange={e => setByDate({...byDate, [key]: e.target.value})}>
                   <option value="">All selected guards</option>
                   {guards.filter(g => guardIds.includes(g.id)).map(g =>
-                    <option key={g.id} value={g.id}>{g.employeeNumber} {g.fullName}</option>)}
+                    <option key={g.id} value={g.id}>{g.fullName || g.employeeNumber} ({g.employeeNumber})</option>)}
                 </select>
               </label>)}
           </div>
@@ -1024,8 +1036,12 @@ function GenerateMonthModal({
                   checked={employeeIds.includes(m.id)}
                   onChange={() => toggleStaff(m.id)}
                 />
-                <span className="font-mono">{m.employeeNumber}</span>
-                <span>{m.fullName}</span>
+                <span className="flex min-w-0 flex-col">
+                  <span>{m.fullName}</span>
+                  <span className="font-mono text-[10px] text-[#a19f9d]">
+                    {m.employeeNumber}
+                  </span>
+                </span>
               </label>
             ))}
             {staff.length === 0 ? (
@@ -1101,7 +1117,13 @@ function CoverageModal({shift, assignmentId, sites, guards, close, refresh}: {
       {shift ? <div className="rounded bg-blue-50 p-3">
         <strong>{shift.name} · {sites.find(s => s.id === site)?.name}</strong>
         <p>{formatDateTime(shift.startAt)} – {formatDateTime(shift.endAt)}</p>
-        <p>Replacing {outgoing?.employeeNumber || outgoing?.guardId} for this shift only. Choose a deployed guard or a registered off guard.</p>
+        <p>
+          Replacing {outgoing?.fullName || outgoing?.employeeNumber || outgoing?.guardId}
+          {outgoing?.fullName && outgoing?.employeeNumber ? (
+            <span className="font-mono text-xs text-[#605e5c]"> · {outgoing.employeeNumber}</span>
+          ) : null}{' '}
+          for this shift only. Choose a deployed guard or a registered off guard.
+        </p>
       </div> : <label className="block">Site
         <select className={inputCls} value={site} disabled={busy} onChange={e => {
           setPool(null); setError(''); setSite(e.target.value);
@@ -1115,7 +1137,12 @@ function CoverageModal({shift, assignmentId, sites, guards, close, refresh}: {
             <input type={shift ? 'radio' : 'checkbox'} name="coverage" disabled={busy}
               checked={shift ? replacement === g.id : pool.includes(g.id)}
               onChange={() => shift ? setReplacement(g.id) : setPool(pool.includes(g.id) ? pool.filter(id => id !== g.id) : [...pool,g.id])}/>
-            {g.employeeNumber} {g.fullName} <small>{g.status}</small>
+            <span className="flex min-w-0 flex-col">
+              <span>{g.fullName || g.employeeNumber}</span>
+              <span className="font-mono text-[11px] text-[#a19f9d]">
+                {g.employeeNumber} · {g.status}
+              </span>
+            </span>
             {shift && pool.includes(g.id) && <span className="text-blue-700">Off guard</span>}
           </label>)}
       </div> : !error && <p>{site ? 'Loading guards…' : 'No site available'}</p>}

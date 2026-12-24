@@ -211,7 +211,18 @@ export default function OperationsConsolePage() {
           rows={guards}
           emptyMessage="No guard profiles on record yet."
           columns={[
-            { key: 'employeeNumber', label: 'Guard #' },
+            {
+              key: 'fullName',
+              label: 'Guard',
+              render: (r) => (
+                <span className="flex flex-col">
+                  <span>{r.fullName || r.employeeNumber}</span>
+                  <span className="font-mono text-[11px] text-[#a19f9d]">
+                    {r.employeeNumber}
+                  </span>
+                </span>
+              ),
+            },
             {
               key: 'status',
               label: 'Status',
@@ -253,7 +264,7 @@ export default function OperationsConsolePage() {
           title={
             nextStatus === 'SUSPENDED' ? 'Suspend guard' : 'Reactivate guard'
           }
-          description={`Guard ${target.employeeNumber} will be set to ${nextStatus}.`}
+          description={`Guard ${target.fullName || target.employeeNumber} (${target.employeeNumber}) will be set to ${nextStatus}.`}
           onClose={() => (saving ? undefined : setTarget(null))}
         >
           <p className="text-sm text-[#323130]">

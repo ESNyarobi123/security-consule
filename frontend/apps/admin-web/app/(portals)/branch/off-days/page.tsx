@@ -12,7 +12,7 @@ import {
 import { CalendarDays, RefreshCw } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { BranchShell } from '../_components/BranchShell';
-import { formatApiError } from '../_components/shared';
+import { formatApiError, shortId } from '../_components/shared';
 
 const MAX_OFF_DAYS = 4;
 
@@ -116,7 +116,9 @@ export default function OffDaysPage() {
         (a, b) => a - b,
       ),
     );
-    setInfo(`Loaded ${guard.employeeNumber} into the picker.`);
+    setInfo(
+      `Loaded ${guard.fullName || guard.employeeNumber} (${guard.employeeNumber}) into the picker.`,
+    );
     setResults(null);
   }
 
@@ -213,14 +215,17 @@ export default function OffDaysPage() {
       ) : null}
       {results ? (
         <div className="mb-3 rounded-lg border border-[#e1dfdd] bg-white p-3 text-[11px] text-[#323130]">
-          {results.map((r) => (
-            <p key={r.guardId} className="flex gap-2">
-              <span className="font-mono">{r.employeeNumber ?? r.guardId}</span>
-              <span className={r.error ? 'text-red-700' : 'text-emerald-700'}>
-                {r.error ? `Failed: ${r.error}` : `Saved ${r.days.length} day(s)`}
-              </span>
-            </p>
-          ))}
+          {results.map((r) => {
+            const guard = guards.find((g) => g.id === r.guardId);
+            return (
+              <p key={r.guardId} className="flex gap-2">
+                <span>{guard?.fullName || r.employeeNumber || shortId(r.guardId)}</span>
+                <span className={r.error ? 'text-red-700' : 'text-emerald-700'}>
+                  {r.error ? `Failed: ${r.error}` : `Saved ${r.days.length} day(s)`}
+                </span>
+              </p>
+            );
+          })}
         </div>
       ) : null}
 
@@ -294,9 +299,9 @@ export default function OffDaysPage() {
                     checked={guardIds.includes(g.id)}
                     onChange={() => toggleGuard(g.id)}
                   />
-                  <span className="font-mono">{g.employeeNumber}</span>
-                  <span>
-                    {g.fullName}
+                  <span className="flex min-w-0 flex-col">
+                    <span>{g.fullName || g.employeeNumber}</span>
+                    <span className="font-mono text-[10px] text-[#a19f9d]">{g.employeeNumber}</span>
                   </span>
                   <span className="ml-auto text-[10px] text-[#a19f9d]">
                     {(offByGuard.get(g.id)?.size ?? 0)}/{MAX_OFF_DAYS}
@@ -419,7 +424,10 @@ export default function OffDaysPage() {
                         className="sticky left-0 z-10 border-b border-r border-[#f3f2f1] bg-white px-2 py-1 text-left font-normal text-[#323130]"
                       >
                         <div className="flex items-center gap-2">
-                          <span className="font-mono">{g.employeeNumber}</span>
+                          <span className="flex min-w-0 flex-col">
+                            <span className="truncate">{g.fullName || g.employeeNumber}</span>
+                            <span className="font-mono text-[10px] text-[#a19f9d]">{g.employeeNumber}</span>
+                          </span>
                           <button
                             type="button"
                             onClick={() => editGuard(g)}
@@ -435,7 +443,7 @@ export default function OffDaysPage() {
                           return (
                             <td
                               key={day}
-                              aria-label={`${g.employeeNumber} day ${day}: ${off ? 'off' : 'on duty'}`}
+                              aria-label={`${g.fullName || g.employeeNumber} (${g.employeeNumber}) day ${day}: ${off ? 'off' : 'on duty'}`}
                               className="border-b border-[#f3f2f1] px-0.5 py-1 text-center"
                             >
                               <span

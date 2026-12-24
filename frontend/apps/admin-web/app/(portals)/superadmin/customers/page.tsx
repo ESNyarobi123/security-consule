@@ -2725,7 +2725,7 @@ export default function CustomersPage() {
       {empEdit && detail ? (
         <Modal
           title="Edit employee"
-          description={`${empEdit.employeeNumber ?? empEdit.fullName} · ${detail.name}`}
+          description={`${empEdit.fullName || empEdit.employeeNumber}${empEdit.employeeNumber ? ` (${empEdit.employeeNumber})` : ''} · ${detail.name}`}
           onClose={() => setEmpEdit(null)}
           size="md"
         >

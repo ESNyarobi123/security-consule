@@ -335,7 +335,6 @@ export default function BranchStaffPage() {
         rows={rows}
         emptyMessage="No staff in your branch yet — use Add staff"
         columns={[
-          { key: 'employeeNumber', label: 'Number' },
           {
             key: 'fullName',
             label: 'Name',
@@ -348,6 +347,7 @@ export default function BranchStaffPage() {
               </div>
             ),
           },
+          { key: 'employeeNumber', label: 'Number' },
           {
             key: 'employmentType',
             label: 'Type',
@@ -483,8 +483,8 @@ export default function BranchStaffPage() {
           rows={guardsOnPost}
           emptyMessage="No active deployments in scope"
           columns={[
-            { key: 'employeeNumber', label: 'Number' },
             { key: 'fullName', label: 'Name' },
+            { key: 'employeeNumber', label: 'Number' },
             {
               key: 'guardStatus',
               label: 'Duty status',

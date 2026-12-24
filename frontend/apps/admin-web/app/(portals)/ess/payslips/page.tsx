@@ -93,11 +93,14 @@ export default function EssPayslipsPage() {
                   render: (r) => formatDate(r.createdAt),
                 },
                 {
-                  key: 'employeeNumber',
-                  label: 'Emp #',
+                  key: 'employeeName',
+                  label: 'Employee',
                   render: (r) => (
-                    <span className="font-mono text-sm">
-                      {r.employeeNumber}
+                    <span className="flex flex-col text-sm">
+                      <span>{r.employeeName}</span>
+                      <span className="font-mono text-[11px] text-[#a19f9d]">
+                        {r.employeeNumber}
+                      </span>
                     </span>
                   ),
                 },

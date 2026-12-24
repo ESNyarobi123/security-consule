@@ -848,7 +848,7 @@ export default function PayrollCyclesPage() {
                   Skipped:{' '}
                   {readiness.skipped
                     .slice(0, 6)
-                    .map((s) => `${s.employeeNumber} ${s.employeeName}`)
+                    .map((s) => `${s.employeeName} (${s.employeeNumber})`)
                     .join(', ')}
                   {readiness.skipped.length > 6
                     ? ` +${readiness.skipped.length - 6} more`

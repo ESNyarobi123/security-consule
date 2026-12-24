@@ -51,6 +51,7 @@ export function SiteRoster({
   rows,
   loading,
   branchLabel,
+  customerLabel,
   toolbar,
   empty,
   onEdit,
@@ -59,6 +60,8 @@ export function SiteRoster({
   rows: Site[];
   loading?: boolean;
   branchLabel: (branchId: string) => string;
+  /** Customer name lookup — shown on linked sites when provided. */
+  customerLabel?: (customerId: string) => string | null;
   toolbar?: ReactNode;
   empty?: ReactNode;
   onEdit?: (site: Site) => void;
@@ -106,6 +109,9 @@ export function SiteRoster({
           {rows.map((r) => {
             const bg = avatarColor(r.id);
             const branch = branchLabel(r.branchId);
+            const customer = r.customerId
+              ? customerLabel?.(r.customerId) ?? null
+              : null;
 
             return (
               <li key={r.id}>
@@ -129,6 +135,7 @@ export function SiteRoster({
                             </p>
                             <p className="mt-0.5 font-mono text-[11px] text-[#8a8886]">
                               {r.code}
+                              {customer ? ` · ${customer}` : ''}
                             </p>
                             <LindoLine site={r} className="mt-0.5" />
                           </div>
@@ -185,7 +192,11 @@ export function SiteRoster({
                         </p>
                         <p className="mt-0.5 font-mono text-[11px] text-[#8a8886]">
                           {r.code}
-                          {r.customerId ? ' · Customer site' : ' · Facility'}
+                          {customer
+                            ? ` · ${customer}`
+                            : r.customerId
+                              ? ' · Customer site'
+                              : ' · Facility'}
                         </p>
                         <LindoLine site={r} className="mt-0.5" />
                       </div>

@@ -711,7 +711,7 @@ export default function ContractsPage() {
                   className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white/80 px-3 py-2 ring-1 ring-rose-100"
                 >
                   <span className="font-medium text-[#1b1a19]">
-                    {u.customerCode} · {u.customerName}
+                    {u.customerName} · {u.customerCode}
                   </span>
                   <span className="text-xs text-[#605e5c]">
                     {u.openInvoiceCount} open

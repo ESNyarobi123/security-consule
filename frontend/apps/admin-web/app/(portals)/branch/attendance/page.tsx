@@ -170,12 +170,18 @@ export default function BranchAttendancePage() {
     void refresh();
   }, [refresh]);
 
+  /** Person-first labels — name primary, employeeNumber secondary. */
   const guardLabel = useMemo(() => {
-    const map = new Map(guards.map((g) => [g.id, g.employeeNumber]));
+    const map = new Map(guards.map((g) => [g.id, g.fullName || g.employeeNumber]));
     return (id?: string | null) => {
       if (!id) return '—';
       return map.get(id) ?? shortId(id);
     };
+  }, [guards]);
+
+  const guardCode = useMemo(() => {
+    const map = new Map(guards.map((g) => [g.id, g.employeeNumber]));
+    return (id?: string | null) => (id ? map.get(id) ?? null : null);
   }, [guards]);
 
   const siteLabel = useMemo(() => {
@@ -475,11 +481,17 @@ export default function BranchAttendancePage() {
               {
                 key: 'guardId',
                 label: 'Guard',
-                render: (r) => (
-                  <span className="font-mono text-sm">
-                    {guardLabel(r.guardId)}
-                  </span>
-                ),
+                render: (r) => {
+                  const code = guardCode(r.guardId);
+                  return (
+                    <span className="flex flex-col text-sm">
+                      <span>{guardLabel(r.guardId)}</span>
+                      {code ? (
+                        <span className="font-mono text-[11px] text-[#a19f9d]">{code}</span>
+                      ) : null}
+                    </span>
+                  );
+                },
               },
               {
                 key: 'siteId',
@@ -710,11 +722,17 @@ export default function BranchAttendancePage() {
               {
                 key: 'guardId',
                 label: 'Guard',
-                render: (r) => (
-                  <span className="font-mono text-sm">
-                    {guardLabel(r.guardId)}
-                  </span>
-                ),
+                render: (r) => {
+                  const code = guardCode(r.guardId);
+                  return (
+                    <span className="flex flex-col text-sm">
+                      <span>{guardLabel(r.guardId)}</span>
+                      {code ? (
+                        <span className="font-mono text-[11px] text-[#a19f9d]">{code}</span>
+                      ) : null}
+                    </span>
+                  );
+                },
               },
               {
                 key: 'siteId',
@@ -812,11 +830,17 @@ export default function BranchAttendancePage() {
               {
                 key: 'employeeNumber',
                 label: 'Guard',
-                render: (r) => (
-                  <span className="font-mono text-sm">
-                    {r.employeeNumber ?? guardLabel(r.guardId)}
-                  </span>
-                ),
+                render: (r) => {
+                  const code = r.employeeNumber ?? guardCode(r.guardId);
+                  return (
+                    <span className="flex flex-col text-sm">
+                      <span>{guardLabel(r.guardId)}</span>
+                      {code ? (
+                        <span className="font-mono text-[11px] text-[#a19f9d]">{code}</span>
+                      ) : null}
+                    </span>
+                  );
+                },
               },
               {
                 key: 'siteCode',
@@ -886,11 +910,17 @@ export default function BranchAttendancePage() {
               {
                 key: 'guardId',
                 label: 'Guard',
-                render: (r) => (
-                  <span className="font-mono text-sm">
-                    {guardLabel(r.guardId)}
-                  </span>
-                ),
+                render: (r) => {
+                  const code = guardCode(r.guardId);
+                  return (
+                    <span className="flex flex-col text-sm">
+                      <span>{guardLabel(r.guardId)}</span>
+                      {code ? (
+                        <span className="font-mono text-[11px] text-[#a19f9d]">{code}</span>
+                      ) : null}
+                    </span>
+                  );
+                },
               },
               {
                 key: 'message',
@@ -972,8 +1002,8 @@ export default function BranchAttendancePage() {
                   )
                   .map((g) => (
                   <option key={g.id} value={g.id}>
-                    {g.employeeNumber}
-                    {g.fullName ? ` — ${g.fullName}` : ''}
+                    {g.fullName || g.employeeNumber}
+                    {g.employeeNumber ? ` · ${g.employeeNumber}` : ''}
                   </option>
                 ))}
               </select>
@@ -1050,8 +1080,8 @@ export default function BranchAttendancePage() {
                   )
                   .map((g) => (
                   <option key={g.id} value={g.id}>
-                    {g.employeeNumber}
-                    {g.fullName ? ` — ${g.fullName}` : ''}
+                    {g.fullName || g.employeeNumber}
+                    {g.employeeNumber ? ` · ${g.employeeNumber}` : ''}
                   </option>
                 ))}
               </select>
