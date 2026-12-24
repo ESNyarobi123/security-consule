@@ -1,10 +1,12 @@
 import {
   BadRequestException,
+  ForbiddenException,
   HttpException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { PrismaService, AuthUser } from '@pssms/shared';
+import { DeploymentStatus } from '@prisma/client';
+import { PrismaService, AuthUser, resolveSiteIdFilter } from '@pssms/shared';
 import { AuditService } from '@pssms/audit';
 import { MAX_OFF_DAYS_PER_MONTH } from './shift-policy';
 import {
@@ -15,6 +17,20 @@ import {
 } from '../presentation/dto/operations.dto';
 
 const MONTH_KEY = /^(\d{4})-(\d{2})$/;
+
+/** Active-deployment site for a guard (same rule as guards list / dto). */
+const GUARD_SITE_INCLUDE = {
+  deployments: {
+    where: { status: DeploymentStatus.ACTIVE },
+    orderBy: { startDate: 'desc' as const },
+    take: 1,
+    select: { siteId: true },
+  },
+};
+
+function guardSiteId(g: { deployments: { siteId: string }[] } | null): string | null {
+  return g?.deployments?.[0]?.siteId ?? null;
+}
 
 function errorMessage(err: unknown): string {
   if (err instanceof HttpException) {
@@ -46,15 +62,62 @@ export class OffDaysService {
     private readonly audit: AuditService,
   ) {}
 
+  /**
+   * §35.23 site ABAC — field-hierarchy roles (SUPERVISOR / FIELD_OFFICER /
+   * BRANCH_MANAGER, GUARD) may only manage off days for guards whose ACTIVE
+   * deployment is at one of their allowed sites. Org-wide roles (ops manager,
+   * regional, GM, …) pass through. Fail-closed: a guard with no active
+   * deployment is out of scope for site-scoped callers.
+   */
+  private assertGuardInSiteScope(
+    user: AuthUser,
+    guard: { deployments: { siteId: string }[] } | null,
+  ): void {
+    const filter = resolveSiteIdFilter(user);
+    if (filter === null) return;
+    const siteId = guardSiteId(guard);
+    if (!siteId || !filter.includes(siteId)) {
+      throw new ForbiddenException({
+        error: 'SITE_SCOPE_DENIED',
+        message: 'Guard is outside your assigned site scope',
+      });
+    }
+  }
+
+  /** Guard ids whose active deployment sits inside the caller's site scope. */
+  private async scopedGuardIds(user: AuthUser): Promise<string[] | null> {
+    const filter = resolveSiteIdFilter(user);
+    if (filter === null) return null;
+    const guards = await this.prisma.guardProfile.findMany({
+      where: {
+        organizationId: user.organizationId,
+        deployments: {
+          some: { status: DeploymentStatus.ACTIVE, siteId: { in: filter } },
+        },
+      },
+      select: { id: true },
+    });
+    return guards.map((g) => g.id);
+  }
+
   async list(
     user: AuthUser,
     month: string,
     guardId?: string,
   ): Promise<OffDayResponseDto[]> {
     const { year, monthNo } = this.parseMonth(month);
+    const scopedIds = await this.scopedGuardIds(user);
+    if (scopedIds !== null && guardId && !scopedIds.includes(guardId)) {
+      throw new ForbiddenException({
+        error: 'SITE_SCOPE_DENIED',
+        message: 'Guard is outside your assigned site scope',
+      });
+    }
     const rows = await this.prisma.guardOffDay.findMany({
       where: {
         organizationId: user.organizationId,
+        // Site-scoped callers only ever see their own guards (empty = none).
+        ...(scopedIds !== null ? { guardId: { in: scopedIds } } : {}),
         ...(guardId ? { guardId } : {}),
         date: {
           gte: utcDay(year, monthNo, 1),
@@ -100,9 +163,10 @@ export class OffDaysService {
 
     const guard = await this.prisma.guardProfile.findFirst({
       where: { id: dto.guardId, organizationId: user.organizationId },
-      select: { id: true, employeeNumber: true },
+      select: { id: true, employeeNumber: true, deployments: GUARD_SITE_INCLUDE.deployments },
     });
     if (!guard) throw new NotFoundException('Guard not found');
+    this.assertGuardInSiteScope(user, guard);
 
     const existing = await this.prisma.guardOffDay.findMany({
       where: {
@@ -232,8 +296,10 @@ export class OffDaysService {
   async remove(id: string, user: AuthUser): Promise<{ deleted: true }> {
     const row = await this.prisma.guardOffDay.findFirst({
       where: { id, organizationId: user.organizationId },
+      include: { guard: { include: GUARD_SITE_INCLUDE } },
     });
     if (!row) throw new NotFoundException('Off day not found');
+    this.assertGuardInSiteScope(user, row.guard);
     await this.prisma.guardOffDay.delete({ where: { id: row.id } });
     await this.audit.record({
       organizationId: user.organizationId,

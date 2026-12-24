@@ -1,11 +1,7 @@
 import { Module } from '@nestjs/common';
-import {
-  DevPublishController,
-  EventsSseController,
-  HealthController,
-} from './events-sse.controller';
+import { EventsSseController, HealthController } from './events-sse.controller';
 
 @Module({
-  controllers: [EventsSseController, HealthController, DevPublishController],
+  controllers: [EventsSseController, HealthController],
 })
 export class AppModule {}

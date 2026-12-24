@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
 import {
   ApiBearerAuth,
   ApiCreatedResponse,
@@ -8,7 +8,12 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { NotificationStatus } from '@prisma/client';
-import { AuthUser, CurrentUser } from '@pssms/shared';
+import {
+  AuthUser,
+  CurrentUser,
+  PermissionsGuard,
+  RequirePermissions,
+} from '@pssms/shared';
 import { NotificationsService } from '../application/notifications.service';
 import {
   DeliveryAttemptDto,
@@ -16,8 +21,15 @@ import {
   NotificationResponseDto,
 } from './dto/notifications.dto';
 
+/**
+ * Org-wide notification ledger (enqueue + read delivery records incl. contact
+ * details). Admin surface — notifications.manage (DEVELOPER / IT_SUPPORT /
+ * GENERAL_MANAGER / SUPER_ADMIN). Not a self-service "my notifications" feed.
+ */
 @ApiTags('Notifications')
 @ApiBearerAuth()
+@UseGuards(PermissionsGuard)
+@RequirePermissions('notifications.manage')
 @Controller('notifications')
 export class NotificationsController {
   constructor(private readonly service: NotificationsService) {}

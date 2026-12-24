@@ -1,6 +1,14 @@
-import { Controller, Get, Logger, Query, Res } from '@nestjs/common';
-import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import type { FastifyReply } from 'fastify';
+import {
+  CanActivate,
+  ExecutionContext,
+  Injectable,
+  UnauthorizedException,
+  UseGuards,
+} from '@nestjs/common';
+import { Controller, Get, Logger, Query, Req, Res } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import * as jwt from 'jsonwebtoken';
+import type { FastifyReply, FastifyRequest } from 'fastify';
 
 interface RealtimeEvent {
   type: string;
@@ -18,17 +26,80 @@ export function publishRealtimeEvent(event: RealtimeEvent) {
   for (const fn of subs) fn(event);
 }
 
+type StreamJwtPayload = {
+  sub?: string;
+  organizationId?: string;
+  typ?: string;
+};
+
+/**
+ * SSE endpoints cannot send an Authorization header from EventSource, so the
+ * token is accepted from the `token` query parameter OR the Authorization
+ * header. Only locally-issued HS256 tokens are accepted (same JWT_SECRET as
+ * core-api); Keycloak RS256 tokens are rejected because this gateway holds no
+ * JWKS. The organizationId ALWAYS comes from the verified token — a caller can
+ * never subscribe to another organization's feed by passing an arbitrary id.
+ */
+function verifyStreamToken(raw: string): { organizationId: string } {
+  const secret = process.env.JWT_SECRET;
+  if (!secret) {
+    throw new UnauthorizedException('Stream not configured');
+  }
+  let payload: StreamJwtPayload;
+  try {
+    payload = jwt.verify(raw, secret, {
+      algorithms: ['HS256'],
+      ignoreExpiration: false,
+    }) as StreamJwtPayload;
+  } catch {
+    throw new UnauthorizedException('Invalid or expired token');
+  }
+  if (!payload?.organizationId || !payload.sub) {
+    throw new UnauthorizedException('Token is not a valid access token');
+  }
+  return { organizationId: payload.organizationId };
+}
+
+@Injectable()
+export class SseJwtGuard implements CanActivate {
+  canActivate(context: ExecutionContext): boolean {
+    const req = context.switchToHttp().getRequest<{
+      headers?: { authorization?: string };
+      query?: Record<string, unknown>;
+      sseUser?: { organizationId: string };
+    }>();
+    const auth = req.headers?.authorization ?? '';
+    const headerToken = auth.startsWith('Bearer ') ? auth.slice(7) : '';
+    const queryToken =
+      typeof req.query?.token === 'string' ? (req.query.token as string) : '';
+    const token = headerToken || queryToken;
+    if (!token) {
+      throw new UnauthorizedException('Missing stream token');
+    }
+    req.sseUser = verifyStreamToken(token);
+    return true;
+  }
+}
+
 @ApiTags('Realtime')
+@ApiBearerAuth()
 @Controller('events')
 export class EventsSseController {
   private readonly logger = new Logger(EventsSseController.name);
 
   @Get('stream')
-  @ApiOperation({ summary: 'SSE stream for org events (field alerts, ANPR)' })
+  @UseGuards(SseJwtGuard)
+  @ApiOperation({
+    summary:
+      'SSE stream for the caller organization (field alerts, ANPR). JWT via Authorization header or ?token=',
+  })
   stream(
-    @Query('organizationId') organizationId: string,
+    @Req() req: FastifyRequest & { sseUser?: { organizationId: string } },
     @Res() reply: FastifyReply,
   ) {
+    // Guard verified the token; organizationId comes from it, not the client.
+    const organizationId = req.sseUser?.organizationId ?? '';
+
     reply.raw.writeHead(200, {
       'Content-Type': 'text/event-stream',
       'Cache-Control': 'no-cache',
@@ -69,24 +140,5 @@ export class HealthController {
   @Get()
   health() {
     return { status: 'ok', service: 'realtime-gateway' };
-  }
-}
-
-@ApiTags('Dev')
-@Controller('dev')
-export class DevPublishController {
-  @Get('publish')
-  publish(
-    @Query('organizationId') organizationId: string,
-    @Query('type') type: string,
-  ) {
-    const event: RealtimeEvent = {
-      type: type ?? 'test.event',
-      organizationId,
-      payload: { demo: true },
-      at: new Date().toISOString(),
-    };
-    publishRealtimeEvent(event);
-    return { published: true };
   }
 }

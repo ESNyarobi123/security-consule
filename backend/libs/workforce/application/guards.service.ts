@@ -6,7 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { DeploymentStatus, GuardStatus } from '@prisma/client';
-import { PrismaService, AuthUser } from '@pssms/shared';
+import { PrismaService, AuthUser, resolveSiteIdFilter } from '@pssms/shared';
 import { AuditService } from '@pssms/audit';
 import { DeploymentsService } from '@pssms/operations';
 import {
@@ -281,9 +281,28 @@ export class GuardsService {
     });
   }
 
-  async list(organizationId: string): Promise<GuardResponseDto[]> {
+  /**
+   * §35.23 site ABAC — org-wide roles see the whole roster; field-hierarchy
+   * roles (SUPERVISOR / FIELD_OFFICER / BRANCH_MANAGER) only see guards whose
+   * ACTIVE deployment is at one of their allowed sites (fail-closed: a guard
+   * with no deployment is not on post anywhere).
+   */
+  async list(organizationId: string, actor?: AuthUser): Promise<GuardResponseDto[]> {
+    const siteFilter = actor ? resolveSiteIdFilter(actor) : null;
     const rows = await this.prisma.guardProfile.findMany({
-      where: { organizationId },
+      where: {
+        organizationId,
+        ...(siteFilter !== null
+          ? {
+              deployments: {
+                some: {
+                  status: DeploymentStatus.ACTIVE,
+                  siteId: { in: siteFilter },
+                },
+              },
+            }
+          : {}),
+      },
       orderBy: { employeeNumber: 'asc' },
       include: GUARD_INCLUDE,
     });

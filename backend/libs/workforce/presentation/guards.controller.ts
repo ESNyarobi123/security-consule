@@ -50,11 +50,11 @@ export class GuardsController {
   @ApiOperation({
     summary: 'List guard profiles (ops-enriched)',
     description:
-      'Roster read for branch pickers (ops) and guard admin console (guards.manage).',
+      'Roster read for branch pickers (ops) and guard admin console (guards.manage). Site-scoped for field-hierarchy roles (allowedSiteIds); org-wide for the viewing hierarchy.',
   })
   @ApiOkResponse({ type: [GuardResponseDto] })
   list(@CurrentUser() user: AuthUser) {
-    return this.service.list(user.organizationId);
+    return this.service.list(user.organizationId, user);
   }
 
   @Get('linkable-users')

@@ -9,6 +9,7 @@ import {
   REQUIRED_ANY_PERMISSIONS_KEY,
   REQUIRED_PERMISSIONS_KEY,
 } from '../decorators/require-permissions.decorator';
+import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
 import { AuthUser } from '../types/auth-user';
 
 /**
@@ -16,12 +17,20 @@ import { AuthUser } from '../types/auth-user';
  * - `@RequirePermissions` → user must have every code (AND)
  * - `@RequireAnyPermissions` → user must have at least one code (OR)
  * Both may be set; both must pass.
+ * Routes marked `@Public()` skip this gate entirely (no authenticated user
+ * exists yet — e.g. public self-registration under a permission-gated class).
  */
 @Injectable()
 export class PermissionsGuard implements CanActivate {
   constructor(private readonly reflector: Reflector) {}
 
   canActivate(context: ExecutionContext): boolean {
+    const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+    if (isPublic) return true;
+
     const requiredAll = this.reflector.getAllAndOverride<string[]>(
       REQUIRED_PERMISSIONS_KEY,
       [context.getHandler(), context.getClass()],

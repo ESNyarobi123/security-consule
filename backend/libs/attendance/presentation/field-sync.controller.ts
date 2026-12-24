@@ -1,4 +1,4 @@
-import { Body, Controller, Post } from '@nestjs/common';
+import { Body, Controller, Post, UseGuards } from '@nestjs/common';
 import {
   ApiBearerAuth,
   ApiOkResponse,
@@ -6,15 +6,27 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
-import { AuthUser, CurrentUser } from '@pssms/shared';
+import {
+  AuthUser,
+  CurrentUser,
+  PermissionsGuard,
+  RequirePermissions,
+} from '@pssms/shared';
 import { FieldSyncService } from '../application/field-sync.service';
 import {
   FieldSyncBatchDto,
   FieldSyncResultDto,
 } from './dto/attendance.dto';
 
+/**
+ * Guard Mobile App offline batch sync (Portal 35.6 gate: attendance.manage).
+ * Each event is routed to the self/site-scoped attendance, alertness, patrol
+ * or incident service — the caller can only ever act as themselves.
+ */
 @ApiTags('Field Sync')
 @ApiBearerAuth()
+@UseGuards(PermissionsGuard)
+@RequirePermissions('attendance.manage')
 @Controller('field/sync')
 export class FieldSyncController {
   constructor(private readonly service: FieldSyncService) {}

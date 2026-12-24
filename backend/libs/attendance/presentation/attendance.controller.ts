@@ -12,6 +12,7 @@ import {
   CurrentUser,
   PermissionsGuard,
   RequireAnyPermissions,
+  RequirePermissions,
 } from '@pssms/shared';
 import { AttendanceService } from '../application/attendance.service';
 import {
@@ -36,10 +37,12 @@ export class AttendanceController {
   constructor(private readonly service: AttendanceService) {}
 
   @Post('clock-in')
+  @UseGuards(PermissionsGuard)
+  @RequirePermissions('attendance.manage')
   @ApiOperation({
     summary: 'Guard clock-in with GPS verification',
     description:
-      'Records server_received_time and device_time. Geofence validated against site coordinates. Supports offline sync via clientEventId.',
+      'Records server_received_time and device_time. Geofence validated against site coordinates. Supports offline sync via clientEventId. Self-scoped: service resolves the caller\'s own guard profile.',
   })
   @ApiCreatedResponse({ type: AttendanceResponseDto })
   clockIn(@Body() dto: ClockInDto, @CurrentUser() user: AuthUser) {
@@ -47,6 +50,8 @@ export class AttendanceController {
   }
 
   @Post('clock-out')
+  @UseGuards(PermissionsGuard)
+  @RequirePermissions('attendance.manage')
   @ApiOperation({ summary: 'Guard clock-out' })
   @ApiOkResponse({ type: AttendanceResponseDto })
   clockOut(@Body() dto: ClockOutDto, @CurrentUser() user: AuthUser) {

@@ -20,6 +20,7 @@ import {
   CurrentUser,
   PermissionsGuard,
   RequireAnyPermissions,
+  RequirePermissions,
 } from '@pssms/shared';
 import { AlertnessService } from '../application/alertness.service';
 import {
@@ -44,12 +45,16 @@ export class AlertnessController {
   }
 
   @Post('confirm')
+  @UseGuards(PermissionsGuard)
+  @RequireAnyPermissions('operations.manage', 'attendance.manage')
   @ApiOperation({ summary: 'Guard confirms alertness (GPS/face/QR/NFC)' })
   confirm(@Body() dto: ConfirmAlertnessDto, @CurrentUser() user: AuthUser) {
     return this.service.confirm(dto, user);
   }
 
   @Get('pending')
+  @UseGuards(PermissionsGuard)
+  @RequireAnyPermissions('operations.manage', 'attendance.manage')
   @ApiOperation({
     summary:
       'List pending alertness checks (org-wide for ops/attendance managers; self for guards)',
@@ -66,6 +71,8 @@ export class AlertnessController {
   }
 
   @Get('history')
+  @UseGuards(PermissionsGuard)
+  @RequireAnyPermissions('operations.manage', 'attendance.manage')
   @ApiOperation({
     summary:
       'Module 10-C — completed alertness history (CONFIRMED/LATE/MISSED/CANCELLED) for audit',
