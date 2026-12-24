@@ -20,10 +20,14 @@ export type Incident = {
   blockedReason?: string | null;
 };
 
-export async function listIncidents(siteId: string): Promise<Incident[]> {
-  const rows = await apiRequest<Incident[]>(
-    `/incidents?siteId=${encodeURIComponent(siteId)}`,
-  );
+/**
+ * List incidents. Omit siteId for every site on the supervisor's allowlist
+ * (the server scopes the response); pass one to focus a single site.
+ */
+export async function listIncidents(siteId?: string): Promise<Incident[]> {
+  const q = new URLSearchParams();
+  if (siteId) q.set('siteId', siteId);
+  const rows = await apiRequest<Incident[]>(`/incidents?${q}`);
   return Array.isArray(rows) ? rows : [];
 }
 

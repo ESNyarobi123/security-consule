@@ -10,12 +10,13 @@ import {
   type AlertnessCheck,
 } from '@/services/alertness';
 import { guardNameMap, listGuards } from '@/services/guards';
+import { siteLabel } from '@/services/sites';
 import { colors } from '@/ui/theme';
 import { Banner, Button, Card, Choice, Choices, Empty, Field, Section, StatusPill } from '@/ui/ui';
 
 export default function AlertnessScreen() {
   const online = useOnline();
-  const { site } = useSiteDuty();
+  const { sites } = useSiteDuty();
   const [pending, setPending] = useState<AlertnessCheck[]>([]);
   const [history, setHistory] = useState<AlertnessCheck[]>([]);
   const [names, setNames] = useState<Record<string, string>>({});
@@ -28,13 +29,13 @@ export default function AlertnessScreen() {
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    if (!site?.id) return;
     setBusy(true);
     setError(null);
     try {
+      // No siteId — pending and history cover every assigned site.
       const [p, h, guards] = await Promise.all([
-        listPendingAlertness(site.id),
-        listAlertnessHistory(site.id),
+        listPendingAlertness(),
+        listAlertnessHistory(),
         listGuards().catch(() => []),
       ]);
       setPending(p);
@@ -45,7 +46,7 @@ export default function AlertnessScreen() {
     } finally {
       setBusy(false);
     }
-  }, [site?.id]);
+  }, []);
 
   useFocusEffect(
     useCallback(() => {
@@ -83,7 +84,7 @@ export default function AlertnessScreen() {
         <View style={{ gap: 12 }}>
           <Banner
             icon="pulse-outline"
-            text="Scheduled duty checks. A past-due check can be marked missed, with a note the branch can read."
+            text="Scheduled duty checks at your sites. A past-due check can be marked missed, with a note the branch can read."
           />
           {!online ? (
             <Banner tone="warn" icon="cloud-offline-outline" text="Offline — mark missed is closed." />
@@ -128,6 +129,7 @@ export default function AlertnessScreen() {
             </View>
             <Text style={{ color: colors.ink, fontSize: 16, fontWeight: '700' }}>{label}</Text>
             <Text style={{ color: colors.muted, fontSize: 13 }}>
+              {siteLabel(sites.find((s) => s.id === item.siteId), item.siteId)} ·{' '}
               {new Date(item.scheduledAt).toLocaleString()}
             </Text>
             {item.supervisorRemarks ? (

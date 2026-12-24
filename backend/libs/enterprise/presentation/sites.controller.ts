@@ -27,6 +27,7 @@ import {
   CreateSiteDto,
   SiteResponseDto,
   UpdateSiteDto,
+  UpdateSiteGeofenceDto,
 } from './dto/enterprise.dto';
 
 @ApiTags('Enterprise')
@@ -62,6 +63,24 @@ export class SitesController {
     @CurrentUser() user: AuthUser,
   ) {
     return this.service.update(id, dto, user);
+  }
+
+  /**
+   * Supervisor multi-site spec — narrow geofence-only PATCH. Same guards as
+   * the full PATCH; the body accepts only the LINDO pin + radius.
+   */
+  @Patch(':id/geofence')
+  @ApiOperation({
+    summary:
+      'Update site geofence only — pin (latitude + longitude) and optional radius',
+  })
+  @ApiOkResponse({ type: SiteResponseDto })
+  updateGeofence(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateSiteGeofenceDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.service.updateGeofence(id, dto, user);
   }
 
   @Delete(':id')

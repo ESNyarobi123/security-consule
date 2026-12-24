@@ -11,6 +11,7 @@ import {
   type FieldAlert,
 } from '@/services/alerts';
 import { guardNameMap, listGuards } from '@/services/guards';
+import { siteLabel } from '@/services/sites';
 import { colors } from '@/ui/theme';
 import { Banner, Button, Card, Choice, Choices, Empty, Section, StatusPill } from '@/ui/ui';
 
@@ -43,7 +44,7 @@ type Filter = 'open' | 'high' | 'acked' | 'all';
 export default function AlertsScreen() {
   const online = useOnline();
   const { user } = useAuth();
-  const { site } = useSiteDuty();
+  const { sites } = useSiteDuty();
   const [rows, setRows] = useState<FieldAlert[]>([]);
   const [names, setNames] = useState<Record<string, string>>({});
   const [filter, setFilter] = useState<Filter>('open');
@@ -52,12 +53,12 @@ export default function AlertsScreen() {
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    if (!site?.id) return;
     setBusy(true);
     setError(null);
     try {
+      // No siteId — the server scopes the list to every assigned site.
       const [alerts, guards] = await Promise.all([
-        listFieldAlerts(site.id),
+        listFieldAlerts(),
         listGuards().catch(() => []),
       ]);
       setRows(
@@ -72,7 +73,7 @@ export default function AlertsScreen() {
     } finally {
       setBusy(false);
     }
-  }, [site?.id]);
+  }, []);
 
   useFocusEffect(
     useCallback(() => {
@@ -180,6 +181,7 @@ export default function AlertsScreen() {
               {item.message.replace(/\s*\[[0-9a-f-]{16,}[^\]]*\]/gi, '').trim()}
             </Text>
             <Text style={{ color: colors.muted, fontSize: 12 }}>
+              {siteLabel(sites.find((s) => s.id === item.siteId), item.siteId)} ·{' '}
               {guardLabel} · {new Date(item.createdAt).toLocaleString()}
             </Text>
             {!item.acknowledged ? (

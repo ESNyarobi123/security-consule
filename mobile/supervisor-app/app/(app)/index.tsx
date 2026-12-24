@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Pressable,
   RefreshControl,
@@ -15,11 +15,11 @@ import { useOnline } from '@/hooks/useOnline';
 import { useSiteDuty } from '@/hooks/useSiteDuty';
 import { listFieldAlerts } from '@/services/alerts';
 import { listPendingAlertness } from '@/services/alertness';
-import { listAttendance } from '@/services/attendance';
+import { listAttendance, type SupervisorVisitSite } from '@/services/attendance';
 import { listIncidents } from '@/services/incidents';
 import { listDeployments } from '@/services/operations';
 import { colors } from '@/ui/theme';
-import { Banner, Choice, Choices, Section } from '@/ui/ui';
+import { Banner, Choice, Choices, Section, StatusPill } from '@/ui/ui';
 import type { IconName } from '@/ui/ui';
 
 type BoardCounts = {
@@ -40,6 +40,17 @@ const EMPTY: BoardCounts = {
   openIncidents: 0,
 };
 
+function bump(counts: BoardCounts, patch: Partial<BoardCounts>): BoardCounts {
+  return {
+    onDuty: counts.onDuty + (patch.onDuty ?? 0),
+    deployed: counts.deployed + (patch.deployed ?? 0),
+    unackedAlerts: counts.unackedAlerts + (patch.unackedAlerts ?? 0),
+    pendingApprovals: counts.pendingApprovals + (patch.pendingApprovals ?? 0),
+    pendingAlertness: counts.pendingAlertness + (patch.pendingAlertness ?? 0),
+    openIncidents: counts.openIncidents + (patch.openIncidents ?? 0),
+  };
+}
+
 export default function LiveBoardScreen() {
   const { user } = useAuth();
   const online = useOnline();
@@ -51,42 +62,68 @@ export default function LiveBoardScreen() {
     refresh: refreshSite,
     selectSite,
   } = useSiteDuty();
-  const [counts, setCounts] = useState<BoardCounts>(EMPTY);
+  // 'all' = roll-up across every assigned site; otherwise a site id.
+  const [focus, setFocus] = useState<'all' | string>('all');
+  const [bySite, setBySite] = useState<Record<string, BoardCounts>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const multi = sites.length > 1;
+  // A single-site supervisor always sees their one site's view.
+  const focusId = focus === 'all' && !multi ? (site?.id ?? 'all') : focus;
+  const rollUp = focusId === 'all';
+  const focusedSite =
+    focusId === 'all' ? null : (sites.find((s) => s.id === focusId) ?? null);
+
+  // Keep the focus honest when the allowlist shrinks after a refresh.
+  useEffect(() => {
+    if (focus !== 'all' && !sites.some((s) => s.id === focus)) {
+      setFocus('all');
+    }
+  }, [sites, focus]);
+
   const loadCounts = useCallback(async () => {
-    if (!site?.id || !online) return;
+    if (!online || sites.length === 0) return;
     setBusy(true);
     setError(null);
     try {
+      // One fetch per endpoint, no siteId — the server scopes every list to
+      // the supervisor's sites; the board groups client-side.
       const [attendance, pending, alerts, incidents, deployments, alertness] =
         await Promise.all([
-          listAttendance(site.id),
-          listAttendance(site.id, false),
-          listFieldAlerts(site.id, false),
-          listIncidents(site.id),
+          listAttendance(),
+          listAttendance(undefined, false),
+          listFieldAlerts(undefined, false),
+          listIncidents(),
           listDeployments().catch(() => []),
-          listPendingAlertness(site.id).catch(() => []),
+          listPendingAlertness().catch(() => []),
         ]);
-      setCounts({
-        onDuty: attendance.filter((r) => !r.clockOutAt).length,
-        deployed: deployments.filter(
-          (d) => d.siteId === site.id && d.status === 'ACTIVE',
-        ).length,
-        unackedAlerts: alerts.length,
-        pendingApprovals: pending.length,
-        pendingAlertness: alertness.length,
-        openIncidents: incidents.filter(
-          (i) => i.status === 'OPEN' || i.status === 'INVESTIGATING',
-        ).length,
-      });
+      const next: Record<string, BoardCounts> = {};
+      const add = (siteId: string, patch: Partial<BoardCounts>) => {
+        next[siteId] = bump(next[siteId] ?? EMPTY, patch);
+      };
+      for (const row of attendance) {
+        if (!row.clockOutAt) add(row.siteId, { onDuty: 1 });
+      }
+      for (const row of pending) add(row.siteId, { pendingApprovals: 1 });
+      for (const alert of alerts) add(alert.siteId, { unackedAlerts: 1 });
+      for (const incident of incidents) {
+        if (incident.status === 'OPEN' || incident.status === 'INVESTIGATING') {
+          add(incident.siteId, { openIncidents: 1 });
+        }
+      }
+      for (const deployment of deployments) {
+        if (deployment.status === 'ACTIVE') add(deployment.siteId, { deployed: 1 });
+      }
+      for (const check of alertness) add(check.siteId, { pendingAlertness: 1 });
+      setBySite(next);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to load board');
     } finally {
       setBusy(false);
     }
-  }, [site?.id, online]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [online, sites.length]);
 
   useFocusEffect(
     useCallback(() => {
@@ -99,16 +136,28 @@ export default function LiveBoardScreen() {
   }, [loadCounts]);
 
   useEffect(() => {
-    if (!online || !site?.id) return;
+    if (!online || sites.length === 0) return;
     const id = setInterval(() => void loadCounts(), BOARD_POLL_MS);
     return () => clearInterval(id);
-  }, [online, site?.id, loadCounts]);
+  }, [online, sites.length, loadCounts]);
+
+  const totals = useMemo(
+    () =>
+      Object.values(bySite).reduce((sum, counts) => bump(sum, counts), EMPTY),
+    [bySite],
+  );
+  const shown = rollUp ? totals : (bySite[focusId] ?? EMPTY);
 
   const today = new Date().toLocaleDateString(undefined, {
     weekday: 'long',
     day: 'numeric',
     month: 'long',
   });
+
+  const onPickSite = (id: string) => {
+    setFocus(id);
+    void selectSite(id);
+  };
 
   return (
     <ScrollView
@@ -128,11 +177,22 @@ export default function LiveBoardScreen() {
       <View style={styles.hero}>
         <Text style={styles.kicker}>{today}</Text>
         <Text style={styles.siteName}>
-          {site?.name ?? (ready ? 'No site assigned' : 'Loading site…')}
+          {!ready
+            ? 'Loading sites…'
+            : sites.length === 0
+              ? 'No site assigned'
+              : rollUp
+                ? `All sites · ${sites.length}`
+                : (focusedSite?.name ?? 'No site assigned')}
         </Text>
         <Text style={styles.officer}>
           {user?.fullName ?? 'Supervisor'}
-          {site?.code ? ` · ${site.code}` : ''}
+          {ready && sites.length > 0 && !rollUp
+            ? ` · ${focusedSite?.code ?? ''}`
+            : ''}
+          {ready && rollUp && sites.length > 0
+            ? ` · ${sites.length} site${sites.length === 1 ? '' : 's'}`
+            : ''}
         </Text>
         <View style={styles.pills}>
           <View style={[styles.pill, online ? styles.pillOn : styles.pillOff]}>
@@ -162,66 +222,156 @@ export default function LiveBoardScreen() {
       {siteError || error ? (
         <Banner tone="error" icon="alert-circle" text={siteError || error || ''} />
       ) : null}
-
-      {sites.length > 1 ? (
-        <>
-          <Section title="Your sites" icon="business-outline" />
-          <Choices>
-            {sites.map((item) => (
-              <Choice
-                key={item.id}
-                label={item.code}
-                icon="location-outline"
-                active={item.id === site?.id}
-                onPress={() => void selectSite(item.id)}
-              />
-            ))}
-          </Choices>
-        </>
+      {ready && sites.length === 0 ? (
+        <Banner
+          tone="warn"
+          icon="business-outline"
+          text="No sites assigned. Ask your manager to assign one or more sites in User access."
+        />
       ) : null}
 
-      <Section title="This post" icon="speedometer-outline" />
+      {multi && ready ? (
+        <Choices>
+          <Choice
+            label={`All sites ${sites.length}`}
+            icon="layers-outline"
+            active={focus === 'all'}
+            onPress={() => setFocus('all')}
+          />
+          {sites.map((item) => (
+            <Choice
+              key={item.id}
+              label={item.code}
+              icon="location-outline"
+              active={item.id === focus}
+              onPress={() => onPickSite(item.id)}
+            />
+          ))}
+        </Choices>
+      ) : null}
+
+      <Section title="Your sites" icon="business-outline" />
+      {sites.map((item) => (
+        <SiteCard
+          key={item.id}
+          site={item}
+          counts={bySite[item.id] ?? EMPTY}
+          showCounts={ready && multi}
+          active={item.id === focus}
+          onPress={() => onPickSite(item.id)}
+        />
+      ))}
+
+      <Section
+        title={rollUp ? 'All sites' : 'This post'}
+        icon="speedometer-outline"
+      />
       <View style={styles.grid}>
         <Tile
           icon="time-outline"
           label="On duty"
-          value={counts.onDuty}
+          value={shown.onDuty}
           onPress={() => router.navigate('/(app)/attendance')}
         />
         <Tile
           icon="people-outline"
           label="Deployed"
-          value={counts.deployed}
+          value={shown.deployed}
           onPress={() => router.navigate('/(app)/supervise')}
         />
         <Tile
           icon="notifications-outline"
           label="Open alerts"
-          value={counts.unackedAlerts}
-          hot={counts.unackedAlerts > 0}
+          value={shown.unackedAlerts}
+          hot={shown.unackedAlerts > 0}
           onPress={() => router.navigate('/(app)/alerts')}
         />
         <Tile
           icon="checkmark-done-outline"
           label="To approve"
-          value={counts.pendingApprovals}
+          value={shown.pendingApprovals}
           onPress={() => router.navigate('/(app)/attendance')}
         />
         <Tile
           icon="pulse-outline"
           label="Alertness"
-          value={counts.pendingAlertness}
+          value={shown.pendingAlertness}
           onPress={() => router.navigate('/(app)/alertness')}
         />
         <Tile
           icon="warning-outline"
           label="Incidents"
-          value={counts.openIncidents}
-          hot={counts.openIncidents > 0}
+          value={shown.openIncidents}
+          hot={shown.openIncidents > 0}
           onPress={() => router.navigate('/(app)/incidents')}
         />
       </View>
     </ScrollView>
+  );
+}
+
+/** One assigned site: visit status, today's visits, and a live mini roll-up. */
+function SiteCard({
+  site,
+  counts,
+  showCounts,
+  active,
+  onPress,
+}: {
+  site: SupervisorVisitSite;
+  counts: BoardCounts;
+  showCounts: boolean;
+  active?: boolean;
+  onPress: () => void;
+}) {
+  const badges: Array<{ label: string; value: number; hot?: boolean }> = [
+    { label: 'On duty', value: counts.onDuty },
+    { label: 'Deployed', value: counts.deployed },
+    { label: 'Alerts', value: counts.unackedAlerts, hot: counts.unackedAlerts > 0 },
+    { label: 'Checks', value: counts.pendingAlertness },
+    { label: 'Incidents', value: counts.openIncidents, hot: counts.openIncidents > 0 },
+  ];
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.siteCard,
+        active && styles.siteCardActive,
+        pressed && { opacity: 0.9 },
+      ]}
+    >
+      <View style={styles.siteHead}>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.siteCode}>{site.code}</Text>
+          <Text style={styles.siteName2}>{site.name}</Text>
+        </View>
+        <StatusPill value={site.openAttendanceId ? 'On visit' : 'Not clocked in'} />
+      </View>
+      <Text style={styles.siteVisits}>
+        {site.todayVisits} visit{site.todayVisits === 1 ? '' : 's'} today
+        {site.openAttendanceId && site.clockInAt
+          ? ` · in since ${new Date(site.clockInAt).toLocaleTimeString()}`
+          : ''}
+      </Text>
+      {showCounts ? (
+        <View style={styles.badgeRow}>
+          {badges.map((badge) => (
+            <View key={badge.label} style={styles.badge}>
+              <Text
+                style={[
+                  styles.badgeValue,
+                  badge.hot && { color: colors.danger },
+                ]}
+              >
+                {badge.value}
+              </Text>
+              <Text style={styles.badgeLabel}>{badge.label}</Text>
+            </View>
+          ))}
+        </View>
+      ) : null}
+    </Pressable>
   );
 }
 
@@ -292,6 +442,36 @@ const styles = StyleSheet.create({
   pillOn: { backgroundColor: colors.okBg, borderColor: colors.okBg },
   pillOff: { backgroundColor: colors.dangerBg, borderColor: colors.dangerBg },
   pillText: { color: colors.accentInk, fontSize: 12, fontWeight: '700' },
+  siteCard: {
+    backgroundColor: colors.paper,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: colors.line,
+    padding: 14,
+    gap: 8,
+  },
+  siteCardActive: { borderColor: colors.accentInk, borderWidth: 1.5 },
+  siteHead: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
+  siteCode: {
+    color: colors.accentInk,
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: 0.4,
+    textTransform: 'uppercase',
+  },
+  siteName2: { color: colors.ink, fontSize: 17, fontWeight: '700', marginTop: 1 },
+  siteVisits: { color: colors.muted, fontSize: 13 },
+  badgeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 2 },
+  badge: {
+    backgroundColor: colors.canvas,
+    borderRadius: 10,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    minWidth: 52,
+    alignItems: 'center',
+  },
+  badgeValue: { color: colors.ink, fontSize: 14, fontWeight: '700' },
+  badgeLabel: { color: colors.muted, fontSize: 10, fontWeight: '600' },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   tile: {
     width: '48%',

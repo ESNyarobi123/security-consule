@@ -13,21 +13,27 @@ export type AlertnessCheck = {
   supervisorRemarks?: string | null;
 };
 
+/**
+ * List alertness checks. Omit siteId for every site on the supervisor's
+ * allowlist (the server scopes the response); pass one to focus a site.
+ */
 export async function listPendingAlertness(
-  siteId: string,
+  siteId?: string,
 ): Promise<AlertnessCheck[]> {
-  const q = new URLSearchParams({ siteId });
+  const q = new URLSearchParams();
+  if (siteId) q.set('siteId', siteId);
   const rows = await apiRequest<AlertnessCheck[]>(
     `/attendance/alertness/pending?${q}`,
   );
   const list = Array.isArray(rows) ? rows : [];
-  return list.filter((r) => r.siteId === siteId);
+  return siteId ? list.filter((r) => r.siteId === siteId) : list;
 }
 
 export async function listAlertnessHistory(
-  siteId: string,
+  siteId?: string,
 ): Promise<AlertnessCheck[]> {
-  const q = new URLSearchParams({ siteId, take: '40' });
+  const q = new URLSearchParams({ take: '40' });
+  if (siteId) q.set('siteId', siteId);
   const rows = await apiRequest<AlertnessCheck[]>(
     `/attendance/alertness/history?${q}`,
   );

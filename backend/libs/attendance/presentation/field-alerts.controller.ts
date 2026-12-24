@@ -30,7 +30,18 @@ export class FieldAlertsController {
 
   @Get()
   @ApiOperation({ summary: 'List field alerts (HIGH severity first)' })
-  @ApiQuery({ name: 'siteId', required: false })
+  @ApiQuery({
+    name: 'siteId',
+    required: false,
+    description:
+      "Single site filter (must be inside the caller's site allowlist). Clamps the page to the 100 most recent alerts.",
+  })
+  @ApiQuery({
+    name: 'siteIds',
+    required: false,
+    description:
+      "Comma-separated site ids — narrows the listing to these sites, intersected with the caller's site allowlist (can only narrow, never expand; org-wide callers just filter). Ignored when siteId is given. Page size: up to 500 most recent alerts when no siteId is given (allowlist-wide clamp); a siteId clamp of 100 applies otherwise.",
+  })
   @ApiQuery({
     name: 'acknowledged',
     required: false,
@@ -45,6 +56,7 @@ export class FieldAlertsController {
   list(
     @CurrentUser() user: AuthUser,
     @Query('siteId') siteId?: string,
+    @Query('siteIds') siteIds?: string,
     @Query('acknowledged') acknowledged?: string,
     @Query('escalationStage') escalationStage?: string,
   ) {
@@ -61,12 +73,17 @@ export class FieldAlertsController {
       )
         ? (escalationStage as (typeof FIELD_ALERT_ESCALATION_STAGES)[number])
         : undefined;
+    const parsedSiteIds = (siteIds ?? '')
+      .split(',')
+      .map((id) => id.trim())
+      .filter((id) => id.length > 0);
     return this.service.list(
       user.organizationId,
       user,
       siteId,
       acked,
       stage,
+      parsedSiteIds,
     );
   }
 

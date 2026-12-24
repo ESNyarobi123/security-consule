@@ -229,6 +229,36 @@ export class UpdateSiteDto {
   geofenceRadiusM?: number;
 }
 
+/**
+ * Supervisor multi-site spec — narrow geofence-only PATCH body
+ * (PATCH /enterprise/sites/:id/geofence). The pin is required as a pair;
+ * the radius is optional and keeps the current value when omitted.
+ * Ranges mirror UpdateSiteDto validation.
+ */
+export class UpdateSiteGeofenceDto {
+  @ApiProperty({ description: 'Site latitude (-90..90)' })
+  @IsNumber()
+  @Min(-90)
+  @Max(90)
+  latitude!: number;
+
+  @ApiProperty({ description: 'Site longitude (-180..180)' })
+  @IsNumber()
+  @Min(-180)
+  @Max(180)
+  longitude!: number;
+
+  @ApiPropertyOptional({
+    description:
+      'Geofence radius in metres (30..5000); keeps the current radius when omitted',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(30)
+  @Max(5000)
+  geofenceRadiusM?: number;
+}
+
 export class SiteResponseDto {
   @ApiProperty() id!: string;
   @ApiProperty() organizationId!: string;

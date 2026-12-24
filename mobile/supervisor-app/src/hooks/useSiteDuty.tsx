@@ -8,16 +8,16 @@ import {
   type ReactNode,
 } from 'react';
 import {
-  getSelectedSiteId,
-  listSites,
-  setSelectedSiteId,
-  type SiteSummary,
-} from '@/services/sites';
+  listMySupervisorSites,
+  type SupervisorVisitSite,
+} from '@/services/attendance';
+import { getSelectedSiteId, setSelectedSiteId } from '@/services/sites';
 
 type SiteDutyState = {
   ready: boolean;
-  sites: SiteSummary[];
-  site: SiteSummary | null;
+  /** Every site on the supervisor's allowlist (server-scoped supervisor/me). */
+  sites: SupervisorVisitSite[];
+  site: SupervisorVisitSite | null;
   error: string | null;
   refresh: () => Promise<void>;
   selectSite: (id: string) => Promise<void>;
@@ -27,14 +27,14 @@ const SiteDutyContext = createContext<SiteDutyState | null>(null);
 
 export function SiteDutyProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
-  const [sites, setSites] = useState<SiteSummary[]>([]);
-  const [site, setSite] = useState<SiteSummary | null>(null);
+  const [sites, setSites] = useState<SupervisorVisitSite[]>([]);
+  const [site, setSite] = useState<SupervisorVisitSite | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     setError(null);
     try {
-      const list = await listSites();
+      const list = await listMySupervisorSites();
       setSites(list);
       const saved = await getSelectedSiteId();
       const next =

@@ -59,6 +59,7 @@ import {
   ClockOutDto,
   LiveLocationItemDto,
   SupervisorAttendanceResponseDto,
+  SupervisorBranchScopeDto,
   SupervisorClockInDto,
   SupervisorMySitesResponseDto,
   SupervisorSelfClockInDto,
@@ -378,6 +379,11 @@ export class AttendanceService {
     const cutoff = new Date(now.getTime() - 16 * 60 * 60_000);
     const todayStart = new Date(now);
     todayStart.setHours(0, 0, 0, 0);
+    // Supervisor multi-site spec — additive scope shape.
+    // directSiteGrants: rows of UserSiteAccess for this user (direct grants only;
+    // branch-inherited access does not count). branchGrants: UserBranchAccess rows,
+    // expanded below to each branch's ACTIVE sites in the caller organization
+    // (mirrors jwt.strategy withBranchSites / auth.service resolveAllowedSiteIds).
     const [openRows, todayRows] = await Promise.all([
       this.prisma.supervisorAttendance.findMany({
         where: {
@@ -406,6 +412,63 @@ export class AttendanceService {
       countBySite.set(row.siteId, (countBySite.get(row.siteId) ?? 0) + 1);
     }
 
+    const [directSiteGrants, branchGrants] = await Promise.all([
+      this.prisma.userSiteAccess.findMany({
+        where: {
+          userId: user.id,
+          siteId: { in: sites.map((s) => s.id) },
+        },
+        select: { siteId: true },
+      }),
+      this.prisma.userBranchAccess.findMany({
+        where: { userId: user.id },
+        select: { branchId: true },
+      }),
+    ]);
+
+    // branchScope — UserBranchAccess grants expanded to each branch's ACTIVE
+    // sites in the caller organization (organizationId + isActive, mirroring
+    // jwt.strategy withBranchSites). A grant with no active sites still
+    // appears, with an empty siteIds array.
+    const branchScope: SupervisorBranchScopeDto[] = [];
+    if (branchGrants.length > 0) {
+      const branches = await this.prisma.branch.findMany({
+        where: {
+          organizationId: user.organizationId,
+          id: { in: branchGrants.map((b) => b.branchId) },
+        },
+        select: { id: true, name: true },
+        orderBy: { name: 'asc' },
+      });
+      const branchSites =
+        branches.length > 0
+          ? await this.prisma.site.findMany({
+              where: {
+                organizationId: user.organizationId,
+                branchId: { in: branches.map((b) => b.id) },
+                isActive: true,
+              },
+              select: { id: true, branchId: true },
+            })
+          : [];
+      const siteIdsByBranch = new Map<string, string[]>();
+      for (const s of branchSites) {
+        const list = siteIdsByBranch.get(s.branchId) ?? [];
+        list.push(s.id);
+        siteIdsByBranch.set(s.branchId, list);
+      }
+      for (const b of branches) {
+        branchScope.push({
+          id: b.id,
+          name: b.name,
+          siteIds: siteIdsByBranch.get(b.id) ?? [],
+        });
+      }
+    }
+
+    const dedicatedSiteIds = new Set(
+      directSiteGrants.map((g) => g.siteId),
+    );
     return {
       sites: sites.map((s) => {
         const open = openBySite.get(s.id);
@@ -419,8 +482,10 @@ export class AttendanceService {
           openAttendanceId: open?.id ?? null,
           clockInAt: open?.clockInAt ?? null,
           todayVisits: countBySite.get(s.id) ?? 0,
+          dedicated: dedicatedSiteIds.has(s.id),
         };
       }),
+      branchScope,
     };
   }
 

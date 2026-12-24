@@ -7,7 +7,7 @@ export const DEFAULT_LOGIN = __DEV__
   ? ({ email: 'supervisor1@highlink.co.tz', password: 'ChangeMe123!' } as const)
   : ({ email: '', password: '' } as const);
 
-/** Last selected duty site (JWT-scoped list from GET /enterprise/sites). */
+/** Last selected duty site (from GET /attendance/supervisor/me sites). */
 export const SELECTED_SITE_KEY = 'pssms.supervisor.selectedSiteId';
 
 /** Live board poll interval when online. */

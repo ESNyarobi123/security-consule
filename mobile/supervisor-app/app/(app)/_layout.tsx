@@ -61,6 +61,7 @@ function SupervisorTabs() {
       <Tabs.Screen name="alertness" options={{ href: null }} />
       <Tabs.Screen name="incidents" options={{ href: null }} />
       <Tabs.Screen name="supervise" options={{ href: null }} />
+      <Tabs.Screen name="geofence" options={{ href: null }} />
     </Tabs>
   );
 }
@@ -76,6 +77,7 @@ const TITLES: Record<string, string> = {
   alertness: 'Alertness',
   incidents: 'Incidents',
   supervise: 'Guards on post',
+  geofence: 'Geofencing',
 };
 
 const styles = {

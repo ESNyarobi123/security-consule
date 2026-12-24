@@ -1,12 +1,14 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import {
   PrismaService,
   AuthUser,
+  ORG_WIDE_SITE_VIEW_ROLES,
   assertBranchAccess,
   assertSiteAccess,
   resolveSiteIdFilter,
@@ -16,6 +18,7 @@ import {
   CreateSiteDto,
   SiteResponseDto,
   UpdateSiteDto,
+  UpdateSiteGeofenceDto,
 } from '../presentation/dto/enterprise.dto';
 
 type SiteRow = {
@@ -47,6 +50,43 @@ function assertPinPair(
     });
   }
   return { latitude: lat, longitude: lon };
+}
+
+/**
+ * Supervisor multi-site spec — a FIELD role actor: site-allowlisted
+ * (resolveSiteIdFilter non-null), no org-wide role, no BRANCH_MANAGER role,
+ * and without the enterprise.manage permission. §35.23 — BOM and org-wide
+ * roles keep full site management.
+ */
+function isFieldScopedActor(user: AuthUser): boolean {
+  if (user.permissions.includes('enterprise.manage')) return false;
+  if (
+    user.roles.some(
+      (r) => ORG_WIDE_SITE_VIEW_ROLES.has(r) || r === 'BRANCH_MANAGER',
+    )
+  ) {
+    return false;
+  }
+  return resolveSiteIdFilter(user) !== null;
+}
+
+/** Fields a field-role actor may not touch on a site PATCH. */
+function assertGeofenceOnlyBody(dto: UpdateSiteDto): void {
+  const denied = [
+    ...(dto.code !== undefined ? ['code'] : []),
+    ...(dto.name !== undefined ? ['name'] : []),
+    ...(dto.customerId !== undefined ? ['customerId'] : []),
+    ...(dto.address !== undefined ? ['address'] : []),
+    ...(dto.isActive !== undefined ? ['isActive'] : []),
+  ];
+  if (denied.length > 0) {
+    throw new ForbiddenException({
+      error: 'FIELD_ROLE_SITE_FIELDS_DENIED',
+      message:
+        'FIELD_ROLE_SITE_FIELDS_DENIED: supervisors may only update the geofence (latitude, longitude, geofenceRadiusM)',
+      fields: denied,
+    });
+  }
 }
 
 @Injectable()
@@ -205,7 +245,17 @@ export class SitesService {
     }
 
     assertSiteAccess(user, existing.id);
-    assertBranchAccess(user, existing.branchId);
+
+    // Supervisor multi-site spec — field-role write guard. Field roles may
+    // move the LINDO geofence only; the branch ACL is skipped for them (their
+    // access is the site allowlist itself — site-only supervisors hold no
+    // UserBranchAccess rows). BOM / org-wide / enterprise.manage keep the
+    // full update with both ACLs.
+    if (isFieldScopedActor(user)) {
+      assertGeofenceOnlyBody(dto);
+    } else {
+      assertBranchAccess(user, existing.branchId);
+    }
 
     if (dto.code !== undefined) {
       const code = dto.code.trim();
@@ -291,6 +341,47 @@ export class SitesService {
       organizationId: user.organizationId,
       actorId: user.id,
       action: 'site.updated',
+      resourceType: 'Site',
+      resourceId: site.id,
+      before: existing,
+      after: site,
+    });
+
+    return this.toDto(site);
+  }
+
+  /**
+   * Supervisor multi-site spec — narrow geofence-only PATCH path. Same site
+   * ACL (assertSiteAccess); site identity/ownership fields are unreachable
+   * here, and the branch ACL is not consulted: field roles gate on the site
+   * allowlist itself.
+   */
+  async updateGeofence(
+    siteId: string,
+    dto: UpdateSiteGeofenceDto,
+    user: AuthUser,
+  ): Promise<SiteResponseDto> {
+    const existing = await this.prisma.site.findFirst({
+      where: { id: siteId, organizationId: user.organizationId },
+    });
+    if (!existing) throw new NotFoundException('Site not found');
+    assertSiteAccess(user, existing.id);
+
+    const site = await this.prisma.site.update({
+      where: { id: existing.id },
+      data: {
+        latitude: dto.latitude,
+        longitude: dto.longitude,
+        ...(dto.geofenceRadiusM !== undefined
+          ? { geofenceRadiusM: dto.geofenceRadiusM }
+          : {}),
+      },
+    });
+
+    await this.audit.record({
+      organizationId: user.organizationId,
+      actorId: user.id,
+      action: 'site.geofence-updated',
       resourceType: 'Site',
       resourceId: site.id,
       before: existing,

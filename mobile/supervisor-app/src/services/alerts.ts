@@ -13,11 +13,16 @@ export type FieldAlert = {
   createdAt: string;
 };
 
+/**
+ * List field alerts. Omit siteId for every site on the supervisor's allowlist
+ * (the server scopes the response); pass one to focus a single site.
+ */
 export async function listFieldAlerts(
-  siteId: string,
+  siteId?: string,
   acknowledged?: boolean,
 ): Promise<FieldAlert[]> {
-  const q = new URLSearchParams({ siteId });
+  const q = new URLSearchParams();
+  if (siteId) q.set('siteId', siteId);
   if (acknowledged !== undefined) {
     q.set('acknowledged', String(acknowledged));
   }

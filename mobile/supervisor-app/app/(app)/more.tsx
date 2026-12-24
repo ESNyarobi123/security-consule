@@ -51,8 +51,14 @@ export default function MoreScreen() {
       <MenuRow
         icon="people-outline"
         title="Guards on post"
-        hint="Active deployments at this site"
+        hint="Active deployments at your sites"
         onPress={() => router.push('/(app)/supervise')}
+      />
+      <MenuRow
+        icon="navigate-outline"
+        title="Geofencing"
+        hint="Set each site's lindo pin and radius"
+        onPress={() => router.push('/(app)/geofence')}
       />
       <Section title="Account" icon="person-outline" />
       <MenuRow

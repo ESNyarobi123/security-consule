@@ -3,6 +3,7 @@ import { ActivityIndicator, FlatList, RefreshControl, Text, View } from 'react-n
 import { useFocusEffect } from 'expo-router';
 import { useSiteDuty } from '@/hooks/useSiteDuty';
 import { guardNameMap, listGuards } from '@/services/guards';
+import { siteLabel } from '@/services/sites';
 import { listDeployments, type Deployment } from '@/services/operations';
 import { listLiveLocations, type LiveLocation } from '@/services/attendance';
 import { colors } from '@/ui/theme';
@@ -14,6 +15,7 @@ const POLL_MS = 30_000;
 type Row = {
   deployment: Deployment;
   live: LiveLocation | null;
+  site: string;
 };
 
 /** Guard-facing label for the geofence outcome. */
@@ -44,7 +46,7 @@ function lastSeenCopy(live: LiveLocation | null): string | null {
 }
 
 export default function SuperviseScreen() {
-  const { site } = useSiteDuty();
+  const { sites } = useSiteDuty();
   const [rows, setRows] = useState<Row[]>([]);
   const [names, setNames] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -54,23 +56,33 @@ export default function SuperviseScreen() {
   const busyRef = useRef(false);
 
   const load = useCallback(async () => {
-    if (!site?.id || busyRef.current) return;
+    if (busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
     setError(null);
     try {
+      // No siteId — deployments and live positions cover every assigned site.
       const [deployments, guards, live] = await Promise.all([
         listDeployments(),
         listGuards().catch(() => []),
-        listLiveLocations(site.id).catch(() => []),
+        listLiveLocations().catch(() => []),
       ]);
-      const liveByGuard = new Map(live.map((l) => [l.guardId, l]));
+      // Live positions are open attendance rows — match the deployment's site.
+      const liveByKey = new Map(
+        live.map((l) => [`${l.guardId}:${l.siteId}`, l]),
+      );
       setRows(
         deployments
-          .filter((d) => d.siteId === site.id && d.status === 'ACTIVE')
+          .filter((d) => d.status === 'ACTIVE')
           .map((deployment) => ({
             deployment,
-            live: liveByGuard.get(deployment.guardId) ?? null,
+            live:
+              liveByKey.get(`${deployment.guardId}:${deployment.siteId}`) ??
+              null,
+            site: siteLabel(
+              sites.find((s) => s.id === deployment.siteId),
+              deployment.siteId,
+            ),
           })),
       );
       setNames(guardNameMap(guards));
@@ -80,7 +92,7 @@ export default function SuperviseScreen() {
       busyRef.current = false;
       setBusy(false);
     }
-  }, [site?.id]);
+  }, [sites]);
 
   useEffect(() => {
     loadRef.current = load;
@@ -97,13 +109,15 @@ export default function SuperviseScreen() {
     }, [load]),
   );
 
-  const outside = rows.filter((r) => r.live?.geofence === 'OUTSIDE' && !r.live.stale).length;
+  const outside = rows.filter(
+    (r) => r.live?.geofence === 'OUTSIDE' && !r.live.stale,
+  ).length;
 
   return (
     <FlatList
       style={{ flex: 1, backgroundColor: colors.canvas }}
       contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 28 }}
-      data={rows}
+      data={[...rows].sort((a, b) => a.site.localeCompare(b.site))}
       keyExtractor={(item) => item.deployment.id}
       refreshControl={
         <RefreshControl refreshing={busy} onRefresh={() => void load()} tintColor={colors.navy} />
@@ -112,7 +126,7 @@ export default function SuperviseScreen() {
         <View style={{ gap: 12 }}>
           <Banner
             icon="people-outline"
-            text="Guards with an active deployment at this site, with their last known position. Refreshes every 30 seconds."
+            text="Guards with an active deployment at any of your sites, with their last known position. Refreshes every 30 seconds."
           />
           {outside > 0 ? (
             <Banner
@@ -131,7 +145,7 @@ export default function SuperviseScreen() {
       ListEmptyComponent={
         busy ? null : (
           <Card>
-            <Empty icon="people-outline" title="No active deployment at this site" />
+            <Empty icon="people-outline" title="No active deployment at your sites" />
           </Card>
         )
       }
@@ -140,6 +154,9 @@ export default function SuperviseScreen() {
         const seen = lastSeenCopy(live);
         return (
           <Card>
+            <Text style={{ color: colors.accentInk, fontSize: 12, fontWeight: '700' }}>
+              {item.site}
+            </Text>
             <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
               <IconBadge name="person-outline" />
               <View style={{ flex: 1, gap: 4 }}>

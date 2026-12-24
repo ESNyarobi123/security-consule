@@ -32,8 +32,13 @@ export type Deployment = {
 export const listOffGuards = (siteId: string) =>
   apiRequest<string[]>(`/operations/shifts/relief/${encodeURIComponent(siteId)}`);
 
-export async function listShifts(siteId: string): Promise<Shift[]> {
-  const q = new URLSearchParams({ siteId });
+/**
+ * List shifts. Omit siteId for every site on the supervisor's allowlist
+ * (the server scopes the response); pass one to focus a single site.
+ */
+export async function listShifts(siteId?: string): Promise<Shift[]> {
+  const q = new URLSearchParams();
+  if (siteId) q.set('siteId', siteId);
   const rows = await apiRequest<Shift[]>(`/operations/shifts?${q}`);
   return Array.isArray(rows) ? rows : [];
 }

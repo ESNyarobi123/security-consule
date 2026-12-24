@@ -170,11 +170,36 @@ export class SupervisorDutySiteDto {
   @ApiPropertyOptional() openAttendanceId?: string | null;
   @ApiPropertyOptional() clockInAt?: Date | null;
   @ApiProperty() todayVisits!: number;
+  // Supervisor multi-site spec — additive. True only for a DIRECT
+  // UserSiteAccess grant; access inherited via a branch grant is false.
+  @ApiProperty({
+    description:
+      'True when the caller holds a direct UserSiteAccess grant for this site (branch-derived access does not count)',
+  })
+  dedicated!: boolean;
+}
+
+/** Supervisor multi-site spec — additive: one entry per UserBranchAccess grant. */
+export class SupervisorBranchScopeDto {
+  @ApiProperty() id!: string;
+  @ApiProperty() name!: string;
+  @ApiProperty({
+    type: [String],
+    description:
+      'ACTIVE site ids of this branch in the caller organization (mirrors the auth branch→site expansion)',
+  })
+  siteIds!: string[];
 }
 
 export class SupervisorMySitesResponseDto {
   @ApiProperty({ type: [SupervisorDutySiteDto] })
   sites!: SupervisorDutySiteDto[];
+  @ApiProperty({
+    type: [SupervisorBranchScopeDto],
+    description:
+      'The caller UserBranchAccess grants, each expanded to that branch ACTIVE site ids in the caller organization',
+  })
+  branchScope!: SupervisorBranchScopeDto[];
 }
 
 export class ClockOutDto {

@@ -7,7 +7,7 @@ import { colors } from '@/ui/theme';
 import type { IconName } from '@/ui/ui';
 
 const MAIN_TABS = ['index', 'attendance', 'alerts', 'patrols', 'more'] as const;
-const HIDDEN = new Set(['shifts', 'eob', 'alertness', 'incidents', 'supervise']);
+const HIDDEN = new Set(['shifts', 'eob', 'alertness', 'incidents', 'supervise', 'geofence']);
 
 export function SupervisorHeader({
   title,

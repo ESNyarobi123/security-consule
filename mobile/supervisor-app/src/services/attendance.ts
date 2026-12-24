@@ -11,11 +11,16 @@ export type AttendanceRecord = {
   remarks?: string | null;
 };
 
+/**
+ * List attendance. Omit siteId for every site on the supervisor's allowlist
+ * (the server scopes the response); pass one to focus a single site.
+ */
 export async function listAttendance(
-  siteId: string,
+  siteId?: string,
   supervisorApproved?: boolean,
 ): Promise<AttendanceRecord[]> {
-  const q = new URLSearchParams({ siteId });
+  const q = new URLSearchParams();
+  if (siteId) q.set('siteId', siteId);
   if (supervisorApproved !== undefined) {
     q.set('supervisorApproved', String(supervisorApproved));
   }

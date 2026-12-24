@@ -9,6 +9,7 @@ import {
   AuthUser,
   assertSiteAccess,
   isGuardSelfScoped,
+  resolveSiteIdFilter,
   siteScopeWhere,
 } from '@pssms/shared';
 import { AuditService } from '@pssms/audit';
@@ -72,12 +73,34 @@ export class FieldAlertsService {
     }
   }
 
+  /**
+   * Supervisor multi-site spec — `siteIds` (comma-separated in the query)
+   * can only NARROW the caller's site scope: allowlisted callers get the
+   * intersection (empty intersection fails closed — Prisma `in: []` matches
+   * nothing), org-wide callers (null filter) just filter. A single `siteId`
+   * keeps the existing assert behavior via siteScopeWhere.
+   */
+  private resolveListSiteWhere(
+    user: AuthUser,
+    siteId?: string,
+    siteIds?: string[],
+  ): { siteId?: string } | { siteId: { in: string[] } } {
+    if (siteId) return siteScopeWhere(user, siteId);
+    if (!siteIds || siteIds.length === 0) return siteScopeWhere(user);
+    const requested = [...new Set(siteIds)];
+    const filter = resolveSiteIdFilter(user);
+    if (filter === null) return { siteId: { in: requested } };
+    const allowed = new Set(filter);
+    return { siteId: { in: requested.filter((id) => allowed.has(id)) } };
+  }
+
   async list(
     organizationId: string,
     user: AuthUser,
     siteId?: string,
     acknowledged?: boolean,
     escalationStage?: FieldAlertEscalationStage,
+    siteIds?: string[],
   ): Promise<FieldAlertResponseDto[]> {
     let selfGuardId: string | undefined;
     if (isGuardSelfScoped(user)) {
@@ -96,12 +119,14 @@ export class FieldAlertsService {
         organizationId,
         ...(selfGuardId
           ? { guardId: selfGuardId }
-          : siteScopeWhere(user, siteId)),
+          : this.resolveListSiteWhere(user, siteId, siteIds)),
         ...(typeof acknowledged === 'boolean' ? { acknowledged } : {}),
         ...(escalationStage ? { escalationStage } : {}),
       },
       orderBy: { createdAt: 'desc' },
-      take: 100,
+      // Allowlist-wide page: up to 500 rows so multi-site supervisors get a
+      // fuller page; a single-site filter keeps the tighter 100 clamp.
+      take: siteId ? 100 : 500,
     });
 
     rows.sort((a, b) => {

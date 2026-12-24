@@ -4,55 +4,68 @@ import { useFocusEffect } from 'expo-router';
 import { useOnline } from '@/hooks/useOnline';
 import { useSiteDuty } from '@/hooks/useSiteDuty';
 import { guardNameMap, listGuards } from '@/services/guards';
+import { siteLabel } from '@/services/sites';
 import {
   confirmAssignment,
   listDeployments,
   listOffGuards,
   listShifts,
   replaceAssignment,
+  type Deployment,
   type Shift,
   type ShiftAssignment,
 } from '@/services/operations';
 import { colors } from '@/ui/theme';
 import { Banner, Button, Card, Empty, Section, StatusPill } from '@/ui/ui';
 
-type Row = { shift: Shift; assignment: ShiftAssignment };
+type Row = {
+  shift: Shift;
+  assignment: ShiftAssignment;
+  siteLabel: string;
+};
 
 export default function ShiftsScreen() {
   const online = useOnline();
-  const { site } = useSiteDuty();
+  const { sites } = useSiteDuty();
   const [shifts, setShifts] = useState<Shift[]>([]);
+  const [deployments, setDeployments] = useState<Deployment[]>([]);
+  /** Site id → registered off (relief) guard ids for that site. */
+  const [relief, setRelief] = useState<Record<string, string[]>>({});
   const [names, setNames] = useState<Record<string, string>>({});
-  const [replacements, setReplacements] = useState<string[]>([]);
   const [pickFor, setPickFor] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [acting, setActing] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    if (!site?.id) return;
     setBusy(true);
     setError(null);
     try {
-      const [list, guards, deployments, relief] = await Promise.all([
-        listShifts(site.id),
+      // No siteId — shifts and deployments come back for every assigned site.
+      const [list, guards, deploys] = await Promise.all([
+        listShifts(),
         listGuards().catch(() => []),
         listDeployments().catch(() => []),
-        listOffGuards(site.id).catch(() => []),
       ]);
       setShifts(list);
       setNames(guardNameMap(guards));
-      setReplacements(
-        [...new Set([...relief, ...deployments
-          .filter((d) => d.siteId === site.id && d.status === 'ACTIVE')
-          .map((d) => d.guardId)])],
+      setDeployments(deploys);
+      // Relief (off guards) is per site — fetch it for each site on the roster.
+      const siteIds = [...new Set(list.map((shift) => shift.siteId))];
+      const reliefLists = await Promise.all(
+        siteIds.map((id) => listOffGuards(id).catch(() => [] as string[])),
       );
+      const reliefMap: Record<string, string[]> = {};
+      siteIds.forEach((id, index) => {
+        reliefMap[id] = reliefLists[index];
+      });
+      setRelief(reliefMap);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to load shifts');
     } finally {
       setBusy(false);
     }
-  }, [site?.id]);
+  }, []);
 
   useFocusEffect(
     useCallback(() => {
@@ -62,10 +75,21 @@ export default function ShiftsScreen() {
 
   const rows: Row[] = useMemo(
     () =>
-      shifts.flatMap((shift) =>
-        (shift.assignments ?? []).filter(a => a.guardId && a.status !== 'REPLACED').map((assignment) => ({ shift, assignment })),
-      ),
-    [shifts],
+      shifts
+        .flatMap((shift) =>
+          (shift.assignments ?? [])
+            .filter((a) => a.guardId && a.status !== 'REPLACED')
+            .map((assignment) => ({
+              shift,
+              assignment,
+              siteLabel: siteLabel(sites.find((s) => s.id === shift.siteId), shift.siteId),
+            })),
+        )
+        .sort((a, b) => {
+          if (a.siteLabel !== b.siteLabel) return a.siteLabel.localeCompare(b.siteLabel);
+          return new Date(a.shift.startAt).getTime() - new Date(b.shift.startAt).getTime();
+        }),
+    [shifts, sites],
   );
 
   async function onConfirm(shiftId: string, assignmentId: string) {
@@ -91,7 +115,7 @@ export default function ShiftsScreen() {
     setActing(`r-${assignmentId}`);
     setError(null);
     try {
-      const shift = shifts.find(row => row.id === shiftId);
+      const shift = shifts.find((row) => row.id === shiftId);
       if (!shift) throw new Error('Refresh the roster before transferring');
       await replaceAssignment(shiftId, assignmentId, replacementGuardId, new Date(shift.startAt).getTimezoneOffset());
       setPickFor(null);
@@ -116,7 +140,7 @@ export default function ShiftsScreen() {
         <View style={{ gap: 12 }}>
           <Banner
             icon="swap-horizontal-outline"
-            text="Confirm the assigned guard is on post, or replace them with a deployed guard or registered off guard at this site. A guard cannot confirm or replace themselves."
+            text="Confirm who is on post, or send a replacement, at any of your sites. A replacement must be deployed or registered as an off guard at that site."
           />
           {!online ? (
             <Banner tone="warn" icon="cloud-offline-outline" text="Offline — confirm and replace are closed." />
@@ -129,7 +153,7 @@ export default function ShiftsScreen() {
       ListEmptyComponent={
         busy ? null : (
           <Card>
-            <Empty icon="calendar-outline" title="No assignments at this site" />
+            <Empty icon="calendar-outline" title="No assignments at your sites" />
           </Card>
         )
       }
@@ -142,16 +166,34 @@ export default function ShiftsScreen() {
         const active =
           ['SCHEDULED', 'ACTIVE'].includes(item.shift.status) &&
           (assignment.status === 'ASSIGNED' || assignment.status === 'CONFIRMED');
-        const others = replacements.filter(id => !item.shift.assignments?.some(a => a.guardId === id && a.status !== 'REPLACED'));
+        // Candidates are per site: active deployments plus registered off
+        // guards at this shift's site (the server rejects anyone else).
+        const candidates = [
+          ...new Set([
+            ...(relief[item.shift.siteId] ?? []),
+            ...deployments
+              .filter(
+                (d) => d.siteId === item.shift.siteId && d.status === 'ACTIVE',
+              )
+              .map((d) => d.guardId),
+          ]),
+        ];
+        const others = candidates.filter(
+          (id) =>
+            id !== assignment.guardId &&
+            !item.shift.assignments?.some(
+              (a) => a.guardId === id && a.status !== 'REPLACED',
+            ),
+        );
         return (
           <Card>
             <Text style={{ color: colors.accentInk, fontSize: 12, fontWeight: '700' }}>
-              {item.shift.name}
+              {item.siteLabel}
             </Text>
             <Text style={{ color: colors.ink, fontSize: 16, fontWeight: '700' }}>{label}</Text>
             <StatusPill value={assignment.status} />
             <Text style={{ color: colors.muted, fontSize: 13 }}>
-              {new Date(item.shift.startAt).toLocaleString()}
+              {item.shift.name} · {new Date(item.shift.startAt).toLocaleString()}
             </Text>
             {active && assignment.status === 'ASSIGNED' ? (
               <Button
