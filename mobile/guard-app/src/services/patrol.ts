@@ -141,7 +141,7 @@ export async function enqueuePatrolScanByCode(
 
   if (checkpoints.length === 0) {
     throw new Error(
-      'No checkpoints for this site. Open Patrol online once (seed CP-GATE-01).',
+      'No checkpoints for this site. Ask the supervisor to add the patrol route.',
     );
   }
 

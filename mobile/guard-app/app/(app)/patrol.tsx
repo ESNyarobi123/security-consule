@@ -43,13 +43,24 @@ export default function PatrolScreen() {
     setError(null);
     try {
       const site = await resolveDemoSite();
-      setSiteLabel(`${site.code} · ${site.name}`);
-      const list = await listPatrolRoutes(site.id, { allowCache: true });
+      setSiteLabel(`${site.name} · ${site.code}`);
+      // Online duty must not revive a cached demo route after the office
+      // deleted it. The phone copy is only for a genuine offline gap.
+      const list = await listPatrolRoutes(site.id, { allowCache: !online });
       setRoutes(list);
-      setRouteId((current) => current || list[0]?.id || '');
-      setCheckpointId(
-        (current) => current || list[0]?.checkpoints[0]?.id || '',
+      setRouteId((current) =>
+        list.some((route) => route.id === current)
+          ? current
+          : list[0]?.id || '',
       );
+      setCheckpointId((current) => {
+        const route =
+          list.find((item) => item.id === current) ?? list[0] ?? null;
+        const checkpoints = route?.checkpoints ?? [];
+        return checkpoints.some((checkpoint) => checkpoint.id === current)
+          ? current
+          : checkpoints[0]?.id || '';
+      });
     } catch (e) {
       setRoutes([]);
       setError(
@@ -58,7 +69,7 @@ export default function PatrolScreen() {
           : 'Patrol routes are unavailable. Open this screen online once to keep a copy.',
       );
     }
-  }, []);
+  }, [online]);
 
   useFocusEffect(
     useCallback(() => {
@@ -150,6 +161,11 @@ export default function PatrolScreen() {
 
       <Card>
         <Section title="Patrol assignment" icon="map-outline" />
+        {siteLabel ? (
+          <Text style={{ color: colors.ink, fontSize: 15, fontWeight: '700' }}>
+            {siteLabel}
+          </Text>
+        ) : null}
         <Text style={label}>Route</Text>
         {routes.length === 0 ? (
           <Text style={{ color: colors.muted, fontSize: 13 }}>

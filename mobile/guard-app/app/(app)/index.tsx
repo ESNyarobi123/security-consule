@@ -150,7 +150,7 @@ export default function HomeScreen() {
               })}
             </Text>
             <Text style={styles.hello}>
-              {duty?.site?.name || 'Your duty post'}
+              {duty?.site?.name || duty?.note || 'Your duty post'}
             </Text>
             <Text style={styles.meta}>
               {duty ? formatShift(duty) : 'Assignment details unavailable'}

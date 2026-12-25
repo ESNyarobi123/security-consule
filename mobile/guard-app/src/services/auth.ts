@@ -4,6 +4,7 @@ import {
   setSession,
   type GuardUser,
 } from '@/services/auth-store';
+import { clearGuardFieldCaches, getMyDuty } from '@/services/duty';
 
 type LoginResponse = {
   tokens: {
@@ -44,6 +45,11 @@ export async function login(
     user,
   });
 
+  // A previous install may still hold the deleted Warehouse A duty and
+  // patrol copies. Clear them, then load this guard's live assignment.
+  await clearGuardFieldCaches();
+  await getMyDuty().catch(() => null);
+
   return user;
 }
 
@@ -51,5 +57,6 @@ export async function logout(): Promise<void> {
   // Review 2026-11-25 (HIGH): revoke the refresh token server-side
   // (best-effort) so a copied token dies with the sign-out.
   await logoutRemote();
+  await clearGuardFieldCaches();
   await clearSession();
 }

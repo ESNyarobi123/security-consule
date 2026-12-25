@@ -40,7 +40,7 @@ export function formatGpsLabel(gps: FieldGps): string {
   if (gps.source === 'cached') {
     return `Cached GPS ${coords} (last fix)`;
   }
-  return `Fallback demo GPS ${coords} (warehouse)`;
+  return `Fallback GPS ${coords}`;
 }
 
 async function readCachedGps(): Promise<CachedGps | null> {
@@ -71,7 +71,7 @@ async function writeCachedGps(gps: CachedGps): Promise<void> {
  * Preference order:
  * 1. Live foreground fix (Balanced accuracy)
  * 2. Last cached fix (≤ 30 min) when live fails or permission denied
- * 3. FALLBACK_GPS (SITE-WAREHOUSE-A demo) when allowFallback — honest source label
+ * 3. FALLBACK_GPS when allowFallback — honest source label
  *
  * Payroll still uses server-verified hours; lat/lng are field audit only.
  */

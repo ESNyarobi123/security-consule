@@ -124,7 +124,20 @@ export class PatrolService {
       orderBy: [{ siteId: 'asc' }, { name: 'asc' }],
       take: 100,
     });
-    const checkpointIds = [...new Set(routes.flatMap((r) => r.checkpointIds))];
+    const routeSiteIds = [...new Set(routes.map((route) => route.siteId))];
+    const activeSites = routeSiteIds.length
+      ? await this.prisma.site.findMany({
+          where: {
+            organizationId: user.organizationId,
+            id: { in: routeSiteIds },
+            isActive: true,
+          },
+          select: { id: true },
+        })
+      : [];
+    const activeSiteIds = new Set(activeSites.map((site) => site.id));
+    const liveRoutes = routes.filter((route) => activeSiteIds.has(route.siteId));
+    const checkpointIds = [...new Set(liveRoutes.flatMap((r) => r.checkpointIds))];
     const checkpoints = checkpointIds.length
       ? await this.prisma.checkpoint.findMany({
           where: {
@@ -144,7 +157,7 @@ export class PatrolService {
         })
       : [];
     const checkpointMap = new Map(checkpoints.map((cp) => [cp.id, cp]));
-    return routes.map((route) => ({
+    return liveRoutes.map((route) => ({
       id: route.id,
       siteId: route.siteId,
       name: route.name,
