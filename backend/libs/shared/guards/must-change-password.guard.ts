@@ -28,6 +28,7 @@ export class MustChangePasswordGuard implements CanActivate {
 
     const allowed =
       (method === 'GET' && path === '/api/v1/auth/me') ||
+      (method === 'GET' && path === '/api/v1/auth/password-policy') ||
       (method === 'POST' && path === '/api/v1/auth/change-password');
     if (!allowed) {
       throw new ForbiddenException({

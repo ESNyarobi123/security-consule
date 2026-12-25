@@ -102,6 +102,12 @@ export default function MoreScreen() {
       ) : null}
       <Section title="Account" icon="person-outline" />
       <MenuRow
+        icon="key-outline"
+        title="Change password"
+        hint="Update the password for this login"
+        onPress={() => router.push('/change-password')}
+      />
+      <MenuRow
         icon="exit-outline"
         title="Sign out"
         hint="Leave this phone signed out"

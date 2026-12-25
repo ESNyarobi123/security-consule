@@ -39,6 +39,10 @@ export default function OwnerSelfViewPage() {
       router.replace('/owner/login');
       return;
     }
+    if (getOwnerSessionUser()?.mustChangePassword) {
+      router.replace('/owner/change-password');
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -92,6 +96,12 @@ export default function OwnerSelfViewPage() {
           >
             Refresh
           </button>
+          <a
+            href="/owner/change-password"
+            className="rounded-md border border-slate-300 px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50"
+          >
+            Password
+          </a>
           <button
             type="button"
             onClick={signOut}

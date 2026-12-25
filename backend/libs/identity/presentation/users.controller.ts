@@ -220,6 +220,16 @@ export class UsersController {
     return this.usersService.resetPassword(id, dto.password, user);
   }
 
+  @Post(':id/password-otp')
+  @ApiOperation({
+    summary: 'Issue a one-time password reset code',
+    description:
+      'Super admin or admin creates an OTP for a user who lost a password. The code is returned once, expires in 30 minutes, and the current password stops working.',
+  })
+  issuePasswordOtp(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.usersService.issuePasswordResetOtp(id, user);
+  }
+
   @Post(':id/mfa/reset')
   @ApiOperation({
     summary: 'Admin reset of another user’s MFA (Module 5-J)',

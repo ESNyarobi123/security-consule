@@ -104,6 +104,7 @@ export class CustomerPortalGuard implements CanActivate {
     if (user.mustChangePassword) {
       const allowedWhileForced =
         (method === 'GET' && path === '/api/v1/auth/me') ||
+        (method === 'GET' && path === '/api/v1/auth/password-policy') ||
         (method === 'POST' && path === '/api/v1/auth/change-password');
       if (!allowedWhileForced) {
         throw new ForbiddenException({

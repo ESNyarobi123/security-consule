@@ -10,7 +10,7 @@ import {
 } from '@/ui/shell';
 
 export default function AppLayout() {
-  const { ready, token } = useAuth();
+  const { ready, token, user } = useAuth();
 
   if (!ready) {
     return (
@@ -21,6 +21,7 @@ export default function AppLayout() {
   }
 
   if (!token) return <Redirect href="/login" />;
+  if (user?.mustChangePassword) return <Redirect href="/change-password" />;
 
   return (
     <SiteDutyProvider>

@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 
-const PUBLIC = ['/login'];
+const PUBLIC = ['/login', '/reset-password'];
 
 export function middleware(request: NextRequest) {
   const token = request.cookies.get('pssms_supplier_token');
@@ -12,6 +12,21 @@ export function middleware(request: NextRequest) {
   }
   if (!PUBLIC.includes(pathname) && !token) {
     return NextResponse.redirect(new URL('/login', request.url));
+  }
+  if (token && pathname !== '/change-password') {
+    const raw = request.cookies.get('pssms_supplier_user')?.value;
+    if (raw) {
+      try {
+        const user = JSON.parse(decodeURIComponent(raw)) as {
+          mustChangePassword?: boolean;
+        };
+        if (user.mustChangePassword) {
+          return NextResponse.redirect(new URL('/change-password', request.url));
+        }
+      } catch {
+        /* ignore malformed session cookie */
+      }
+    }
   }
   return NextResponse.next();
 }

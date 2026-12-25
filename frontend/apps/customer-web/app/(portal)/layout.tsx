@@ -72,7 +72,8 @@ export default function PortalLayout({
       nav.some(
         (item) =>
           pathname === item.href || pathname.startsWith(`${item.href}/`),
-      ) || pathname === '/change-password';
+      ) ||
+      pathname === '/change-password';
     if (!allowed) {
       const fallback = isCustomerEmployeeOnly(sessionUser)
         ? '/my-access'

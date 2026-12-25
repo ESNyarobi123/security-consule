@@ -16,6 +16,7 @@ import { OidcConfigService } from '../application/oidc-config.service';
 import {
   AuthUserProfileDto,
   ChangePasswordDto,
+  RedeemPasswordOtpDto,
   LoginDto,
   LoginResponseDto,
   RefreshTokenDto,
@@ -137,6 +138,18 @@ export class AuthController {
       ip: req.ip,
       userAgent: req.headers['user-agent'],
     });
+  }
+
+  @Public()
+  @Post('password-reset/otp')
+  @Throttle({ default: { limit: 8, ttl: 60_000 } })
+  @ApiOperation({
+    summary: 'Set a new password with an admin-issued OTP',
+    description:
+      'Public recovery path for a user who lost a password. Super admin or admin issues the OTP. The code expires and can be used once.',
+  })
+  redeemPasswordOtp(@Body() dto: RedeemPasswordOtpDto) {
+    return this.authService.redeemPasswordResetOtp(dto);
   }
 
   @Get('mfa/status')

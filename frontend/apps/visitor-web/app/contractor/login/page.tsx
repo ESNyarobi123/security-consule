@@ -50,7 +50,11 @@ export default function ContractorLoginPage() {
         result.user,
         result.tokens.refreshToken,
       );
-      router.push('/contractor');
+      router.push(
+        result.user.mustChangePassword
+          ? '/contractor/change-password'
+          : '/contractor',
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Login failed');
     } finally {
@@ -110,6 +114,14 @@ export default function ContractorLoginPage() {
           {loading ? 'Signing in…' : 'Continue'}
         </button>
 
+        <p className="mt-4 text-center text-sm">
+          <Link
+            href="/contractor/reset-password"
+            className="font-semibold text-blue-700"
+          >
+            Forgot password? Use the OTP from admin
+          </Link>
+        </p>
         <p className="mt-4 text-center text-xs text-slate-500">
           New visit?{' '}
           <Link href="/" className="text-blue-700 hover:underline">

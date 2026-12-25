@@ -84,7 +84,9 @@ export default function LoginPage() {
         result.user,
         result.tokens.refreshToken,
       );
-      router.push('/dashboard');
+      router.push(
+        result.user.mustChangePassword ? '/change-password' : '/dashboard',
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Login failed');
     } finally {
@@ -239,6 +241,11 @@ export default function LoginPage() {
             )}
           </button>
 
+          <p className="mt-4 text-center text-sm">
+            <Link href="/reset-password" className="font-semibold text-teal-700">
+              Forgot password? Use the OTP from admin
+            </Link>
+          </p>
           <p className="mt-5 text-center text-[11px] leading-relaxed text-slate-400">
             Authorized parking officers only · ANPR = plate metadata · Video on
             NVR

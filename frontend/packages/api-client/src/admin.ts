@@ -1503,6 +1503,18 @@ export const resetUserPassword = (
     token,
   });
 
+/** Super admin / admin issues a one-time code for a user who lost a password. */
+export const issueUserPasswordOtp = (id: string, token?: string) =>
+  coreFetch<{
+    email: string;
+    otp: string;
+    expiresAt: string;
+    expiresInMinutes: number;
+  }>(`/api/v1/users/${id}/password-otp`, {
+    method: 'POST',
+    token,
+  });
+
 /** M5-J — admin clears another user’s TOTP MFA. */
 export const resetUserMfa = (id: string, token?: string) =>
   coreFetch<AdminUser>(`/api/v1/users/${id}/mfa/reset`, {

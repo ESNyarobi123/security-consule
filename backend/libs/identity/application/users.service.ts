@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { IamChangeRequestStatus } from '@prisma/client';
+import { randomInt, randomUUID } from 'node:crypto';
 import * as bcrypt from 'bcryptjs';
 import { ApprovalsService } from '@pssms/approvals';
 import { AuditService } from '@pssms/audit';
@@ -444,6 +445,98 @@ export class UsersService {
     });
 
     return this.toDto(user);
+  }
+
+  /**
+   * Lost password — super admin / admin issues a one-time code. The current
+   * password stops working immediately. The plain OTP is returned once.
+   */
+  async issuePasswordResetOtp(
+    userId: string,
+    actor: AuthUser,
+  ): Promise<{
+    email: string;
+    otp: string;
+    expiresAt: string;
+    expiresInMinutes: number;
+  }> {
+    if (userId === actor.id) {
+      throw new ForbiddenException({
+        error: 'CANNOT_ISSUE_OWN_OTP',
+        message: 'Use change password for your own account',
+      });
+    }
+    const issuerRoles = new Set([
+      'SUPER_ADMIN',
+      'GENERAL_MANAGER',
+      'IT_SUPPORT',
+      'CISO',
+    ]);
+    if (!actor.roles.some((role) => issuerRoles.has(role))) {
+      throw new ForbiddenException({
+        error: 'OTP_ISSUER_DENIED',
+        message: 'Only super admin or admin can create a password OTP',
+      });
+    }
+
+    const target = await this.requireOrgUser(userId, actor);
+    assertActorMayManagePrivilegedUser(
+      actor,
+      target.roles.map((r) => r.role.code),
+      'issue a password OTP for',
+    );
+    if (!target.isActive) {
+      throw new BadRequestException({
+        error: 'USER_INACTIVE',
+        message: 'Cannot issue an OTP for an inactive account',
+      });
+    }
+
+    const otp = String(randomInt(0, 100_000_000)).padStart(8, '0');
+    const expiresInMinutes = 30;
+    const expiresAt = new Date(Date.now() + expiresInMinutes * 60_000);
+    const codeHash = await bcrypt.hash(otp, 10);
+    const lockedHash = await bcrypt.hash(`${randomUUID()}Aa1!`, 12);
+
+    await this.prisma.$transaction([
+      this.prisma.passwordResetOtp.updateMany({
+        where: { userId, consumedAt: null },
+        data: { consumedAt: new Date() },
+      }),
+      this.prisma.passwordResetOtp.create({
+        data: {
+          organizationId: actor.organizationId,
+          userId,
+          codeHash,
+          expiresAt,
+          createdBy: actor.id,
+        },
+      }),
+      this.prisma.user.update({
+        where: { id: userId },
+        data: { passwordHash: lockedHash, mustChangePassword: true },
+      }),
+      this.prisma.refreshSession.updateMany({
+        where: { userId, revokedAt: null },
+        data: { revokedAt: new Date(), revokedReason: 'password_otp' },
+      }),
+    ]);
+
+    await this.audit.record({
+      organizationId: actor.organizationId,
+      actorId: actor.id,
+      action: 'IDENTITY_PASSWORD_OTP_ISSUED',
+      resourceType: 'User',
+      resourceId: userId,
+      after: { expiresAt: expiresAt.toISOString(), expiresInMinutes },
+    });
+
+    return {
+      email: target.email,
+      otp,
+      expiresAt: expiresAt.toISOString(),
+      expiresInMinutes,
+    };
   }
 
   /** M5-J — IT/admin clears MFA enrollment for another user (no TOTP required). */

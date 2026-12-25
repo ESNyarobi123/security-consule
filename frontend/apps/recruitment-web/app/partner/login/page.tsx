@@ -248,7 +248,11 @@ export default function PartnerLoginPage() {
         result.user,
         result.tokens.refreshToken,
       );
-      router.push('/partner/requests');
+      router.push(
+        result.user.mustChangePassword
+          ? '/partner/change-password'
+          : '/partner/requests',
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Login failed');
     } finally {
@@ -792,6 +796,14 @@ export default function PartnerLoginPage() {
                     </>
                   )}
                 </button>
+                <p className="text-center text-sm">
+                  <Link
+                    href="/partner/reset-password"
+                    className="font-semibold text-indigo-700"
+                  >
+                    Forgot password? Use the OTP from admin
+                  </Link>
+                </p>
               </form>
               )}
 

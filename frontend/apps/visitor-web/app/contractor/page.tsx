@@ -37,6 +37,10 @@ export default function ContractorSelfViewPage() {
       router.replace('/contractor/login');
       return;
     }
+    if (getContractorSessionUser()?.mustChangePassword) {
+      router.replace('/contractor/change-password');
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -92,6 +96,12 @@ export default function ContractorSelfViewPage() {
           >
             Refresh
           </button>
+          <a
+            href="/contractor/change-password"
+            className="rounded-md border border-slate-300 px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50"
+          >
+            Password
+          </a>
           <button
             type="button"
             onClick={signOut}

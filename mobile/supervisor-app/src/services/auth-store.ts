@@ -11,6 +11,7 @@ export type SupervisorUser = {
   organizationId: string;
   roles: string[];
   allowedSiteIds: string[];
+  mustChangePassword?: boolean;
 };
 
 export async function getAccessToken(): Promise<string | null> {

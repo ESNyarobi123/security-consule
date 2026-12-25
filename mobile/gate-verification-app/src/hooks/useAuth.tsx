@@ -88,6 +88,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const next = {
           id: profile.id, fullName: profile.fullName, email: profile.email,
           organizationId: profile.organizationId, roles: profile.roles,
+          mustChangePassword: profile.mustChangePassword === true,
         };
         if (JSON.stringify(next) !== JSON.stringify(user)) {
           await updateStoredUser(next);

@@ -130,6 +130,20 @@ export async function changePassword(
   return parseEnvelope<LoginResult>(res);
 }
 
+/** POST /auth/password-reset/otp — set a new password with an admin-issued OTP. */
+export async function redeemPasswordResetOtp(body: {
+  email: string;
+  otp: string;
+  newPassword: string;
+}) {
+  const res = await fetch(`${coreUrl()}/api/v1/auth/password-reset/otp`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify(body),
+  });
+  return parseEnvelope<{ reset: true }>(res);
+}
+
 /** GET /auth/password-policy — resolved org policy for change-password UX (M5-K). */
 export async function getAuthPasswordPolicy(token: string) {
   const res = await fetch(`${coreUrl()}/api/v1/auth/password-policy`, {

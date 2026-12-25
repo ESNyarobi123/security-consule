@@ -20,6 +20,7 @@ export default function ChangePasswordPage() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [email, setEmail] = useState('');
+  const [forced, setForced] = useState(false);
   const [policyHint, setPolicyHint] = useState(
     'At least 10 characters with upper, lower, digit, and symbol.',
   );
@@ -30,10 +31,7 @@ export default function ChangePasswordPage() {
       router.replace('/login');
       return;
     }
-    if (!user.mustChangePassword) {
-      router.replace(defaultPortal(user));
-      return;
-    }
+    setForced(user.mustChangePassword === true);
     setEmail(user.email);
     const token = getToken();
     if (token) {
@@ -92,16 +90,26 @@ export default function ChangePasswordPage() {
         </div>
         <h1 className="mt-4 flex items-center gap-2 text-2xl font-bold text-[#1b1a19]">
           <KeyRound className="h-6 w-6 text-[#0078d4]" />
-          Set a new password
+          {forced ? 'Set a new password' : 'Change password'}
         </h1>
         <p className="mt-2 text-sm text-[#605e5c]">
-          Your temporary password for{' '}
-          <span className="font-medium text-[#323130]">{email || '…'}</span>{' '}
-          must be replaced before you can use the console.
+          {forced ? (
+            <>
+              Your temporary password for{' '}
+              <span className="font-medium text-[#323130]">{email || '…'}</span>{' '}
+              must be replaced before you can use the console.
+            </>
+          ) : (
+            <>
+              Update the password for{' '}
+              <span className="font-medium text-[#323130]">{email || '…'}</span>.
+              Other signed-in sessions will be closed.
+            </>
+          )}
         </p>
 
         <label className="mt-6 block text-sm font-medium text-[#323130]">
-          Current (temporary) password
+          {forced ? 'Current (temporary) password' : 'Current password'}
           <input
             type="password"
             required
@@ -146,6 +154,18 @@ export default function ChangePasswordPage() {
         >
           {loading ? 'Saving…' : 'Save password & continue'}
         </button>
+        {!forced ? (
+          <button
+            type="button"
+            onClick={() => {
+              const user = getSessionUser();
+              router.replace(user ? defaultPortal(user) : '/login');
+            }}
+            className="mt-3 w-full text-sm font-semibold text-[#605e5c] hover:text-[#0078d4]"
+          >
+            Cancel
+          </button>
+        ) : null}
         <button
           type="button"
           onClick={signOut}

@@ -3,7 +3,7 @@ import type { SessionUser } from '@pssms/auth';
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 
-const PUBLIC = ['/login', '/auth/callback'];
+const PUBLIC = ['/login', '/auth/callback', '/reset-password'];
 
 function sessionUser(request: NextRequest): SessionUser | null {
   const raw = request.cookies.get('pssms_admin_user')?.value;
@@ -46,7 +46,11 @@ export function middleware(request: NextRequest) {
   if (pathname === '/change-password' && !token) {
     return NextResponse.redirect(new URL('/login', request.url));
   }
-  if (!PUBLIC.includes(pathname) && pathname !== '/change-password' && !token) {
+  if (
+    !PUBLIC.includes(pathname) &&
+    pathname !== '/change-password' &&
+    !token
+  ) {
     return NextResponse.redirect(new URL('/login', request.url));
   }
   return NextResponse.next();

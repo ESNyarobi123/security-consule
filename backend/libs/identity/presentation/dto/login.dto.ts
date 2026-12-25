@@ -101,3 +101,19 @@ export class ChangePasswordDto {
   @MinLength(8)
   newPassword!: string;
 }
+
+export class RedeemPasswordOtpDto {
+  @ApiProperty({ example: 'guard1@highlink.co.tz' })
+  @IsEmail()
+  email!: string;
+
+  @ApiProperty({ example: '48291037', description: 'One-time code issued by super admin or admin' })
+  @IsString()
+  @MinLength(6)
+  otp!: string;
+
+  @ApiProperty({ example: 'NewSecurePass1!' })
+  @IsString()
+  @MinLength(8)
+  newPassword!: string;
+}

@@ -44,7 +44,9 @@ export default function OwnerLoginPage() {
         result.user,
         result.tokens.refreshToken,
       );
-      router.push('/owner');
+      router.push(
+        result.user.mustChangePassword ? '/owner/change-password' : '/owner',
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Login failed');
     } finally {
@@ -104,6 +106,14 @@ export default function OwnerLoginPage() {
           {loading ? 'Signing in…' : 'Continue'}
         </button>
 
+        <p className="mt-4 text-center text-sm">
+          <Link
+            href="/owner/reset-password"
+            className="font-semibold text-teal-700"
+          >
+            Forgot password? Use the OTP from admin
+          </Link>
+        </p>
         <p className="mt-4 text-center text-xs text-slate-500">
           Parking operations staff?{' '}
           <Link href="/login" className="text-teal-700 hover:underline">

@@ -329,6 +329,11 @@ export default function LoginPage() {
                   </>
                 )}
               </button>
+              <p className="text-center text-sm">
+                <Link href="/reset-password" className="font-semibold text-[#0078d4]">
+                  Forgot password? Use the OTP from admin
+                </Link>
+              </p>
               <p className="text-center text-sm text-slate-500">
                 Employee on the roster?{' '}
                 <Link href="/register" className="font-semibold text-[#0078d4]">

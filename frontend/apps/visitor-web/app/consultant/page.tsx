@@ -37,6 +37,10 @@ export default function ConsultantSelfViewPage() {
       router.replace('/consultant/login');
       return;
     }
+    if (getConsultantSessionUser()?.mustChangePassword) {
+      router.replace('/consultant/change-password');
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -88,6 +92,12 @@ export default function ConsultantSelfViewPage() {
           >
             Refresh
           </button>
+          <a
+            href="/consultant/change-password"
+            className="rounded-md border border-slate-300 px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50"
+          >
+            Password
+          </a>
           <button
             type="button"
             onClick={signOut}

@@ -23,6 +23,7 @@ import {
   ChangePasswordDto,
   LoginDto,
   LoginResponseDto,
+  RedeemPasswordOtpDto,
 } from '../presentation/dto/login.dto';
 
 @Injectable()
@@ -239,6 +240,80 @@ export class AuthService {
     const profile = await this.loadProfile(userId);
     const tokens = await this.issueTokens(profile, meta);
     return { tokens, user: profile };
+  }
+
+  /**
+   * Lost-password recovery. The user presents an OTP issued by super admin
+   * or admin, then chooses a new password. The response never reveals whether
+   * the email exists. MFA stays in place; the next login still asks for it.
+   */
+  async redeemPasswordResetOtp(
+    dto: RedeemPasswordOtpDto,
+  ): Promise<{ reset: true }> {
+    const invalid = () =>
+      new UnauthorizedException({
+        error: 'INVALID_OTP',
+        message: 'Invalid email or OTP',
+      });
+
+    const email = dto.email.trim().toLowerCase();
+    const otp = dto.otp.trim();
+    const user = await this.prisma.user.findUnique({ where: { email } });
+    if (!user || !user.isActive) throw invalid();
+
+    const challenge = await this.prisma.passwordResetOtp.findFirst({
+      where: {
+        userId: user.id,
+        consumedAt: null,
+        expiresAt: { gt: new Date() },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+    if (!challenge || challenge.attemptCount >= 5) throw invalid();
+
+    const matches = await bcrypt.compare(otp, challenge.codeHash);
+    if (!matches) {
+      const attempts = challenge.attemptCount + 1;
+      await this.prisma.passwordResetOtp.update({
+        where: { id: challenge.id },
+        data: {
+          attemptCount: attempts,
+          ...(attempts >= 5 ? { consumedAt: new Date() } : {}),
+        },
+      });
+      throw invalid();
+    }
+
+    const org = await this.prisma.organization.findUnique({
+      where: { id: user.organizationId },
+      select: { passwordPolicy: true },
+    });
+    const policy = normalizePasswordPolicy(org?.passwordPolicy);
+    const policyFailures = evaluatePasswordPolicy(dto.newPassword, policy);
+    if (policyFailures.length > 0) {
+      throw new BadRequestException({
+        error: 'WEAK_PASSWORD',
+        message: `Password must contain ${policyFailures.join(', ')}`,
+      });
+    }
+
+    const passwordHash = await bcrypt.hash(dto.newPassword, 12);
+    await this.prisma.$transaction([
+      this.prisma.user.update({
+        where: { id: user.id },
+        data: { passwordHash, mustChangePassword: false },
+      }),
+      this.prisma.passwordResetOtp.update({
+        where: { id: challenge.id },
+        data: { consumedAt: new Date() },
+      }),
+      this.prisma.passwordResetOtp.updateMany({
+        where: { userId: user.id, consumedAt: null, id: { not: challenge.id } },
+        data: { consumedAt: new Date() },
+      }),
+    ]);
+    await this.revokeAllForUser(user.id, 'password_change');
+    return { reset: true };
   }
 
   /**

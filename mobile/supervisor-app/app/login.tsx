@@ -18,7 +18,7 @@ import { useAuth } from '@/hooks/useAuth';
 
 export default function LoginScreen() {
   const insets = useSafeAreaInsets();
-  const { ready, token, login } = useAuth();
+  const { ready, token, user, login } = useAuth();
   const [email, setEmail] = useState<string>(DEFAULT_LOGIN.email);
   const [password, setPassword] = useState<string>(DEFAULT_LOGIN.password);
   const [showPassword, setShowPassword] = useState(false);
@@ -26,7 +26,11 @@ export default function LoginScreen() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  if (ready && token) return <Redirect href="/(app)" />;
+  if (ready && token) {
+    return (
+      <Redirect href={user?.mustChangePassword ? '/change-password' : '/(app)'} />
+    );
+  }
 
   async function onSubmit() {
     setBusy(true);
@@ -164,6 +168,14 @@ export default function LoginScreen() {
               )}
             </Pressable>
 
+            <Pressable
+              onPress={() => router.push('/reset-password')}
+              accessibilityRole="link"
+            >
+              <Text style={{ color: '#9CE5CD', textAlign: 'center', marginTop: 14 }}>
+                Forgot password? Use the OTP from admin
+              </Text>
+            </Pressable>
             <View style={styles.secureRow}>
               <Ionicons name="shield-outline" size={14} color="#517871" />
               <Text style={styles.secure}>

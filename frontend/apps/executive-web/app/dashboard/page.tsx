@@ -147,9 +147,14 @@ export default function DashboardPage() {
           fullName: string;
           roles?: string[];
           permissions?: string[];
+          mustChangePassword?: boolean;
         };
         if (!hasReportingRead(user)) {
           forceLogin('forbidden');
+          return;
+        }
+        if (user.mustChangePassword) {
+          router.replace('/change-password');
           return;
         }
         setUserName(user.fullName);

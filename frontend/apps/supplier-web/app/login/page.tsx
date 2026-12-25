@@ -3,6 +3,7 @@
 import { registerSupplier, supplierLogin } from '@pssms/api-client';
 import { setSupplierSession } from '@pssms/auth';
 import { Package } from 'lucide-react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { FormEvent, useEffect, useState } from 'react';
 
@@ -47,7 +48,9 @@ export default function LoginPage() {
         result.user,
         result.tokens.refreshToken,
       );
-      router.push('/dashboard');
+      router.push(
+        result.user.mustChangePassword ? '/change-password' : '/dashboard',
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Login failed');
     } finally {
@@ -205,6 +208,11 @@ export default function LoginPage() {
               >
                 {loading ? 'Signing in…' : 'Continue to portal'}
               </button>
+              <p className="mt-4 text-center text-sm">
+                <Link href="/reset-password" className="font-semibold text-[#ea580c]">
+                  Forgot password? Use the OTP from admin
+                </Link>
+              </p>
             </form>
           ) : (
             <form onSubmit={onRegister} className="max-h-[70vh] overflow-y-auto pr-1">

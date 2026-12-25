@@ -26,6 +26,10 @@ export default function PortalLayout({
       router.replace('/login');
       return;
     }
+    if (user.mustChangePassword) {
+      router.replace('/change-password');
+      return;
+    }
     setUserName(user.fullName);
     setUserRole(user.roles?.[0] ?? 'PARKING_OFFICER');
     setReady(true);

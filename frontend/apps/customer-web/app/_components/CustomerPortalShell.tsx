@@ -282,6 +282,13 @@ export function CustomerPortalShell({
           <span className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-sky-400 to-[#0078d4] text-[11px] font-semibold text-white ring-2 ring-white/20">
             {initials(userName)}
           </span>
+          <Link
+            href="/change-password"
+            title="Change password"
+            className="hidden rounded px-2 py-1 text-[11px] font-semibold text-slate-200 transition hover:bg-white/10 sm:inline"
+          >
+            Password
+          </Link>
           <button
             type="button"
             onClick={onLogout}

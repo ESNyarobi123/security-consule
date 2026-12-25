@@ -10,6 +10,7 @@ import {
   listRoles,
   listUsers,
   reactivateUser,
+  issueUserPasswordOtp,
   resetUserMfa,
   resetUserPassword,
   setPasswordPolicy,
@@ -114,6 +115,13 @@ export default function SuperAdminUsersPage() {
 
   const [resetUserRow, setResetUserRow] = useState<AdminUser | null>(null);
   const [resetPassword, setResetPassword] = useState('TempPass1!');
+  const [otpUserRow, setOtpUserRow] = useState<AdminUser | null>(null);
+  const [issuedOtp, setIssuedOtp] = useState<{
+    email: string;
+    otp: string;
+    expiresAt: string;
+  } | null>(null);
+  const [otpError, setOtpError] = useState<string | null>(null);
 
   const [editUserRow, setEditUserRow] = useState<AdminUser | null>(null);
   const [editUserForm, setEditUserForm] = useState({
@@ -147,6 +155,15 @@ export default function SuperAdminUsersPage() {
   const canAssignPrivileged = useMemo(() => {
     const r = session?.roles ?? [];
     return r.includes('SUPER_ADMIN') || r.includes('GENERAL_MANAGER');
+  }, [session?.roles]);
+  const canIssueOtp = useMemo(() => {
+    const r = session?.roles ?? [];
+    return (
+      r.includes('SUPER_ADMIN') ||
+      r.includes('GENERAL_MANAGER') ||
+      r.includes('IT_SUPPORT') ||
+      r.includes('CISO')
+    );
   }, [session?.roles]);
 
   const [pendingRoleChanges, setPendingRoleChanges] = useState<
@@ -367,6 +384,24 @@ export default function SuperAdminUsersPage() {
       return false;
     }
     return true;
+  }
+
+  async function confirmIssueOtp() {
+    if (!otpUserRow) return;
+    setBusyId(otpUserRow.id);
+    setOtpError(null);
+    try {
+      const issued = await issueUserPasswordOtp(otpUserRow.id);
+      setIssuedOtp({
+        email: issued.email,
+        otp: issued.otp,
+        expiresAt: issued.expiresAt,
+      });
+    } catch (err) {
+      setOtpError(formatApiError(err));
+    } finally {
+      setBusyId(null);
+    }
   }
 
   async function confirmResetPassword() {
@@ -786,6 +821,32 @@ export default function SuperAdminUsersPage() {
                           disabled={
                             isSelf ||
                             busyId === u.id ||
+                            !canIssueOtp ||
+                            !canResetPassword(u)
+                          }
+                          title={
+                            isSelf
+                              ? 'Change your own password from Security'
+                              : !canIssueOtp
+                                ? 'Only super admin or admin can create a password OTP'
+                                : !canResetPassword(u)
+                                  ? 'A6 — only SUPER_ADMIN/GM may issue a privileged OTP'
+                                  : 'Create a one-time code so this user can set a new password'
+                          }
+                          onClick={() => {
+                            setIssuedOtp(null);
+                            setOtpError(null);
+                            setOtpUserRow(u);
+                          }}
+                          className="rounded border border-sky-200 px-2 py-1 text-xs text-sky-800 hover:bg-sky-50 disabled:opacity-40"
+                        >
+                          OTP
+                        </button>
+                        <button
+                          type="button"
+                          disabled={
+                            isSelf ||
+                            busyId === u.id ||
                             !canResetPassword(u) ||
                             !u.mfaEnabled
                           }
@@ -1186,6 +1247,62 @@ export default function SuperAdminUsersPage() {
                   className="rounded-md bg-[#0078d4] px-3 py-2 text-sm font-semibold text-white disabled:opacity-60"
                 >
                   {policyBusy ? 'Saving…' : 'Save policy'}
+                </button>
+              ) : null}
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {otpUserRow ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
+            <h2 className="text-lg font-semibold text-slate-900">
+              Create password OTP
+            </h2>
+            <p className="mt-1 text-sm text-slate-500">
+              {otpUserRow.fullName} will use this code to create a new password.
+              The current password stops working as soon as the OTP is created.
+              The code is shown once and expires in 30 minutes.
+            </p>
+            {otpError ? (
+              <p className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
+                {otpError}
+              </p>
+            ) : null}
+            {issuedOtp ? (
+              <div className="mt-4 rounded-xl border border-sky-200 bg-sky-50 p-4">
+                <p className="text-xs uppercase tracking-wide text-sky-800">
+                  Give this OTP to {issuedOtp.email}
+                </p>
+                <p className="mt-2 font-mono text-2xl font-semibold tracking-[0.2em] text-slate-900">
+                  {issuedOtp.otp}
+                </p>
+                <p className="mt-2 text-xs text-slate-500">
+                  Expires {new Date(issuedOtp.expiresAt).toLocaleString()}
+                </p>
+              </div>
+            ) : null}
+            <div className="mt-6 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setOtpUserRow(null);
+                  setIssuedOtp(null);
+                  setOtpError(null);
+                }}
+                className="rounded-md border border-slate-300 px-3 py-2 text-sm"
+              >
+                {issuedOtp ? 'Done' : 'Cancel'}
+              </button>
+              {!issuedOtp ? (
+                <button
+                  type="button"
+                  disabled={busyId === otpUserRow.id}
+                  onClick={() => void confirmIssueOtp()}
+                  className="rounded-md bg-sky-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-60"
+                >
+                  {busyId === otpUserRow.id ? 'Creating…' : 'Create OTP'}
                 </button>
               ) : null}
             </div>

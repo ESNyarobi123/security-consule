@@ -96,6 +96,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           id: profile.id, fullName: profile.fullName, email: profile.email,
           organizationId: profile.organizationId, roles: profile.roles,
           allowedSiteIds: profile.allowedSiteIds ?? [],
+          mustChangePassword: profile.mustChangePassword === true,
         };
         if (JSON.stringify(next) !== JSON.stringify(user)) {
           await updateStoredUser(next);

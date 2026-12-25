@@ -16,6 +16,7 @@ import {
   Shield,
   Users,
 } from 'lucide-react';
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { FormEvent, Suspense, useState } from 'react';
 
@@ -75,7 +76,9 @@ function LoginForm() {
           /* ignore */
         }
       }
-      router.push('/dashboard');
+      router.push(
+        result.user.mustChangePassword ? '/change-password' : '/dashboard',
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Login failed');
     } finally {
@@ -303,6 +306,11 @@ function LoginForm() {
                   </>
                 )}
               </button>
+              <p className="text-center text-sm">
+                <Link href="/reset-password" className="font-semibold text-[#0078d4]">
+                  Forgot password? Use the OTP from admin
+                </Link>
+              </p>
             </form>
           </div>
 

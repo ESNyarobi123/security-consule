@@ -50,7 +50,11 @@ export default function ProviderLoginPage() {
         result.user,
         result.tokens.refreshToken,
       );
-      router.push('/provider');
+      router.push(
+        result.user.mustChangePassword
+          ? '/provider/change-password'
+          : '/provider',
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Login failed');
     } finally {
@@ -110,6 +114,14 @@ export default function ProviderLoginPage() {
           {loading ? 'Signing in…' : 'Continue'}
         </button>
 
+        <p className="mt-4 text-center text-sm">
+          <Link
+            href="/provider/reset-password"
+            className="font-semibold text-teal-700"
+          >
+            Forgot password? Use the OTP from admin
+          </Link>
+        </p>
         <p className="mt-4 text-center text-xs text-slate-500">
           Consultant?{' '}
           <Link href="/consultant/login" className="text-teal-700 hover:underline">

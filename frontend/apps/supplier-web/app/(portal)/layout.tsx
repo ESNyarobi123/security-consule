@@ -29,6 +29,10 @@ export default function PortalLayout({
       router.replace('/login');
       return;
     }
+    if (user.mustChangePassword) {
+      router.replace('/change-password');
+      return;
+    }
     setUserName(user.fullName);
     setReady(true);
     void getSupplierMe()

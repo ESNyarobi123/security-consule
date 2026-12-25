@@ -1,11 +1,12 @@
 'use client';
 
 import {
+  changePassword,
   getPasswordPolicy,
   setPasswordPolicy,
   type PasswordPolicy,
 } from '@pssms/api-client';
-import { getSessionUser } from '@pssms/auth';
+import { getSessionUser, getToken, setSession } from '@pssms/auth';
 import { GlassCard, btnPrimary } from '@pssms/ui';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -28,6 +29,11 @@ export default function SuperAdminSecurityPage() {
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [passwordBusy, setPasswordBusy] = useState(false);
+  const [passwordSaved, setPasswordSaved] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     setError(null);
@@ -59,6 +65,41 @@ export default function SuperAdminSecurityPage() {
     }
   }
 
+  async function onChangePassword(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setPasswordSaved(null);
+    if (newPassword !== confirmPassword) {
+      setError('New password and confirmation do not match');
+      return;
+    }
+    const token = getToken();
+    if (!token) {
+      setError('Sign in again before changing your password');
+      return;
+    }
+    setPasswordBusy(true);
+    try {
+      const result = await changePassword(
+        { currentPassword, newPassword },
+        token,
+      );
+      setSession(
+        result.tokens.accessToken,
+        result.user,
+        result.tokens.refreshToken,
+      );
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setPasswordSaved('Your password was changed.');
+    } catch (err) {
+      setError(formatApiError(err));
+    } finally {
+      setPasswordBusy(false);
+    }
+  }
+
   return (
     <div className="space-y-4">
       <div>
@@ -78,6 +119,55 @@ export default function SuperAdminSecurityPage() {
           {saved}
         </p>
       ) : null}
+
+      <GlassCard glow="none" className="max-w-xl p-4">
+        <h2 className="text-base font-semibold text-[#1b1a19]">Change my password</h2>
+        <p className="mt-1 text-sm text-[#605e5c]">
+          Super admin can change this account password here. Other sessions are
+          closed after a successful change.
+        </p>
+        {passwordSaved ? (
+          <p className="mt-3 rounded border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
+            {passwordSaved}
+          </p>
+        ) : null}
+        <form onSubmit={(e) => void onChangePassword(e)} className="mt-3 space-y-3">
+          <label className="block text-sm">
+            Current password
+            <input
+              type="password"
+              required
+              className={fieldCls + ' mt-1 w-full'}
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+            />
+          </label>
+          <label className="block text-sm">
+            New password
+            <input
+              type="password"
+              required
+              minLength={10}
+              className={fieldCls + ' mt-1 w-full'}
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+            />
+          </label>
+          <label className="block text-sm">
+            Confirm new password
+            <input
+              type="password"
+              required
+              className={fieldCls + ' mt-1 w-full'}
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+            />
+          </label>
+          <button type="submit" className={btnPrimary} disabled={passwordBusy}>
+            {passwordBusy ? 'Saving…' : 'Change password'}
+          </button>
+        </form>
+      </GlassCard>
 
       <GlassCard glow="none" className="max-w-xl p-4">
         <form onSubmit={(e) => void onSave(e)} className="space-y-3">

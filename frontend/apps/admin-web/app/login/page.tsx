@@ -373,6 +373,12 @@ function LoginForm() {
                 </p>
               ) : null}
 
+              <p className="text-center text-sm">
+                <a href="/reset-password" className="font-semibold text-[#0078d4]">
+                  Forgot password? Use the OTP from admin
+                </a>
+              </p>
+
               <button type="submit" disabled={loading} className="az-submit">
                 {loading ? (
                   <span className="inline-flex items-center gap-2">

@@ -156,6 +156,10 @@ export default function PartnerRequestsPage() {
       router.replace('/partner/login');
       return;
     }
+    if (getPartnerSessionUser()?.mustChangePassword) {
+      router.replace('/partner/change-password');
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -374,6 +378,12 @@ export default function PartnerRequestsPage() {
               <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
               Refresh
             </button>
+            <a
+              href="/partner/change-password"
+              className="inline-flex items-center gap-2 rounded-xl border border-white/25 bg-white/10 px-3 py-2 text-sm font-medium text-white backdrop-blur hover:bg-white/20"
+            >
+              Password
+            </a>
             <button
               type="button"
               onClick={signOut}

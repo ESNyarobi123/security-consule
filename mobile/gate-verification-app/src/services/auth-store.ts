@@ -10,6 +10,7 @@ export type GateUser = {
   fullName: string;
   organizationId: string;
   roles: string[];
+  mustChangePassword?: boolean;
 };
 
 export async function getAccessToken(): Promise<string | null> {

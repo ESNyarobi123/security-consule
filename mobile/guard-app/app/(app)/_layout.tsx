@@ -35,6 +35,10 @@ export default function AppLayout() {
     return <Redirect href="/login" />;
   }
 
+  if (user?.mustChangePassword) {
+    return <Redirect href="/change-password" />;
+  }
+
   return (
     <Tabs
       backBehavior="history"

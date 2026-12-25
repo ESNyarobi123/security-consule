@@ -381,6 +381,12 @@ export function ExecChrome({
                 {refreshing ? 'Refreshing…' : 'Refresh'}
               </span>
             </button>
+            <a
+              href="/change-password"
+              className="inline-flex items-center rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm font-medium text-slate-600 transition hover:bg-slate-50"
+            >
+              Password
+            </a>
             <button
               type="button"
               onClick={onLogout}
