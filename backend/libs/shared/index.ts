@@ -16,6 +16,7 @@ export * from './utils/sms-config.util';
 export * from './utils/payroll.util';
 export * from './utils/totp.util';
 export * from './utils/password-policy.util';
+export * from './utils/smtp-mail.util';
 export * from './utils/customer-scope.util';
 export * from './utils/supplier-scope.util';
 export * from './utils/site-scope.util';

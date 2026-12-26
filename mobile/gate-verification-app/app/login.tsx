@@ -182,7 +182,7 @@ export default function LoginScreen() {
               accessibilityRole="link"
             >
               <Text style={{ color: '#9CE5CD', textAlign: 'center', marginTop: 14 }}>
-                Forgot password? Use the OTP from admin
+                Forgot password? Use the code sent to your email
               </Text>
             </Pressable>
             <View style={styles.secureRow}>

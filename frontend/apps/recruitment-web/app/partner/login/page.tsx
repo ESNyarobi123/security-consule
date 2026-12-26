@@ -801,7 +801,7 @@ export default function PartnerLoginPage() {
                     href="/partner/reset-password"
                     className="font-semibold text-indigo-700"
                   >
-                    Forgot password? Use the OTP from admin
+                    Forgot password? Use the code sent to your email
                   </Link>
                 </p>
               </form>

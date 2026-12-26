@@ -118,7 +118,6 @@ export default function SuperAdminUsersPage() {
   const [otpUserRow, setOtpUserRow] = useState<AdminUser | null>(null);
   const [issuedOtp, setIssuedOtp] = useState<{
     email: string;
-    otp: string;
     expiresAt: string;
   } | null>(null);
   const [otpError, setOtpError] = useState<string | null>(null);
@@ -394,7 +393,6 @@ export default function SuperAdminUsersPage() {
       const issued = await issueUserPasswordOtp(otpUserRow.id);
       setIssuedOtp({
         email: issued.email,
-        otp: issued.otp,
         expiresAt: issued.expiresAt,
       });
     } catch (err) {
@@ -831,7 +829,7 @@ export default function SuperAdminUsersPage() {
                                 ? 'Only super admin or admin can create a password OTP'
                                 : !canResetPassword(u)
                                   ? 'A6 — only SUPER_ADMIN/GM may issue a privileged OTP'
-                                  : 'Create a one-time code so this user can set a new password'
+                                  : 'Email a one-time code so this user can set a new password'
                           }
                           onClick={() => {
                             setIssuedOtp(null);
@@ -1261,9 +1259,9 @@ export default function SuperAdminUsersPage() {
               Create password OTP
             </h2>
             <p className="mt-1 text-sm text-slate-500">
-              {otpUserRow.fullName} will use this code to create a new password.
-              The current password stops working as soon as the OTP is created.
-              The code is shown once and expires in 30 minutes.
+              A one-time code will be emailed to {otpUserRow.email}. The code is
+              not shown here. The current password stops working only after the
+              email is sent. The code expires in 30 minutes.
             </p>
             {otpError ? (
               <p className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
@@ -1272,14 +1270,12 @@ export default function SuperAdminUsersPage() {
             ) : null}
             {issuedOtp ? (
               <div className="mt-4 rounded-xl border border-sky-200 bg-sky-50 p-4">
-                <p className="text-xs uppercase tracking-wide text-sky-800">
-                  Give this OTP to {issuedOtp.email}
-                </p>
-                <p className="mt-2 font-mono text-2xl font-semibold tracking-[0.2em] text-slate-900">
-                  {issuedOtp.otp}
+                <p className="text-sm font-medium text-sky-900">
+                  Reset code emailed to {issuedOtp.email}
                 </p>
                 <p className="mt-2 text-xs text-slate-500">
-                  Expires {new Date(issuedOtp.expiresAt).toLocaleString()}
+                  The code is only in that inbox. It expires{' '}
+                  {new Date(issuedOtp.expiresAt).toLocaleString()}.
                 </p>
               </div>
             ) : null}

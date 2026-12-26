@@ -45,7 +45,7 @@ export default function OwnerResetPasswordPage() {
           Reset password with OTP
         </h1>
         <p className="mt-2 text-sm text-slate-600">
-          Ask HIGHLINK super admin or admin for a one-time code, then choose a
+          Ask HIGHLINK super admin or admin to email a one-time code, then choose a
           new password.
         </p>
         {done ? (
@@ -65,7 +65,7 @@ export default function OwnerResetPasswordPage() {
               />
             </label>
             <label className="mt-4 block text-sm text-slate-600">
-              OTP from admin
+              OTP from email
               <input
                 required
                 value={otp}

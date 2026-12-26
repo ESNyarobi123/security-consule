@@ -308,7 +308,7 @@ function LoginForm() {
               </button>
               <p className="text-center text-sm">
                 <Link href="/reset-password" className="font-semibold text-[#0078d4]">
-                  Forgot password? Use the OTP from admin
+                  Forgot password? Use the code sent to your email
                 </Link>
               </p>
             </form>

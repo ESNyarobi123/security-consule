@@ -119,7 +119,7 @@ export default function ContractorLoginPage() {
             href="/contractor/reset-password"
             className="font-semibold text-blue-700"
           >
-            Forgot password? Use the OTP from admin
+            Forgot password? Use the code sent to your email
           </Link>
         </p>
         <p className="mt-4 text-center text-xs text-slate-500">

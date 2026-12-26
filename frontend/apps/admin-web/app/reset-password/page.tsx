@@ -52,7 +52,7 @@ export default function ResetPasswordPage() {
           Reset password with OTP
         </h1>
         <p className="mt-2 text-sm text-[#605e5c]">
-          Ask super admin or admin for a one-time code, then choose a new
+          Ask super admin or admin to email a one-time code, then choose a new
           password. The code expires after 30 minutes.
         </p>
 
@@ -73,7 +73,7 @@ export default function ResetPasswordPage() {
               />
             </label>
             <label className="mt-4 block text-sm font-medium text-[#323130]">
-              OTP from admin
+              OTP from email
               <input
                 inputMode="numeric"
                 required

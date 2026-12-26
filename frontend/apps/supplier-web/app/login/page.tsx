@@ -210,7 +210,7 @@ export default function LoginPage() {
               </button>
               <p className="mt-4 text-center text-sm">
                 <Link href="/reset-password" className="font-semibold text-[#ea580c]">
-                  Forgot password? Use the OTP from admin
+                  Forgot password? Use the code sent to your email
                 </Link>
               </p>
             </form>

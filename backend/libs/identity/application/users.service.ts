@@ -1,9 +1,12 @@
 import {
+  BadGatewayException,
   BadRequestException,
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { IamChangeRequestStatus } from '@prisma/client';
 import { randomInt, randomUUID } from 'node:crypto';
@@ -19,6 +22,8 @@ import {
   describePasswordPolicy,
   evaluatePasswordPolicy,
   normalizePasswordPolicy,
+  sendSmtpMail,
+  smtpMailConfigured,
   type ResolvedPasswordPolicy,
 } from '@pssms/shared';
 import {
@@ -45,6 +50,8 @@ const EXTERNAL_ACL_ROLES = new Set([
 
 @Injectable()
 export class UsersService {
+  private readonly logger = new Logger(UsersService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
@@ -448,15 +455,16 @@ export class UsersService {
   }
 
   /**
-   * Lost password — super admin / admin issues a one-time code. The current
-   * password stops working immediately. The plain OTP is returned once.
+   * Lost password — super admin / admin issues a one-time code. The code is
+   * emailed to the account and is never returned to the admin. The current
+   * password stops working only after the email is accepted by SMTP.
    */
   async issuePasswordResetOtp(
     userId: string,
     actor: AuthUser,
   ): Promise<{
     email: string;
-    otp: string;
+    delivered: true;
     expiresAt: string;
     expiresInMinutes: number;
   }> {
@@ -491,9 +499,49 @@ export class UsersService {
         message: 'Cannot issue an OTP for an inactive account',
       });
     }
+    if (!target.email?.includes('@')) {
+      throw new BadRequestException({
+        error: 'USER_EMAIL_MISSING',
+        message: 'This account has no email address for the reset code',
+      });
+    }
+    if (!smtpMailConfigured()) {
+      throw new ServiceUnavailableException({
+        error: 'PASSWORD_MAIL_NOT_CONFIGURED',
+        message: 'Password reset email is not configured',
+      });
+    }
 
     const otp = String(randomInt(0, 100_000_000)).padStart(8, '0');
     const expiresInMinutes = 30;
+
+    try {
+      await sendSmtpMail({
+        to: target.email,
+        subject: 'HIGHLINK password reset code',
+        text: [
+          'A HIGHLINK administrator started a password reset for your account.',
+          '',
+          `Your one-time code: ${otp}`,
+          `This code expires in ${expiresInMinutes} minutes and can be used once.`,
+          '',
+          'Open the reset password page, enter your email and this code, then choose a new password.',
+          '',
+          'If you did not expect this, contact HIGHLINK support. Do not share this code.',
+        ].join('\n'),
+      });
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : 'SMTP_FAILED';
+      this.logger.warn(
+        `Password reset email failed for user ${target.id}: ${reason}`,
+      );
+      throw new BadGatewayException({
+        error: 'PASSWORD_MAIL_FAILED',
+        message:
+          'The reset code could not be emailed. The current password was not changed.',
+      });
+    }
+
     const expiresAt = new Date(Date.now() + expiresInMinutes * 60_000);
     const codeHash = await bcrypt.hash(otp, 10);
     const lockedHash = await bcrypt.hash(`${randomUUID()}Aa1!`, 12);
@@ -528,12 +576,17 @@ export class UsersService {
       action: 'IDENTITY_PASSWORD_OTP_ISSUED',
       resourceType: 'User',
       resourceId: userId,
-      after: { expiresAt: expiresAt.toISOString(), expiresInMinutes },
+      after: {
+        expiresAt: expiresAt.toISOString(),
+        expiresInMinutes,
+        delivered: true,
+        channel: 'email',
+      },
     });
 
     return {
       email: target.email,
-      otp,
+      delivered: true,
       expiresAt: expiresAt.toISOString(),
       expiresInMinutes,
     };

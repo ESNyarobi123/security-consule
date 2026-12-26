@@ -1503,11 +1503,11 @@ export const resetUserPassword = (
     token,
   });
 
-/** Super admin / admin issues a one-time code for a user who lost a password. */
+/** Super admin / admin emails a one-time code. The code is not returned. */
 export const issueUserPasswordOtp = (id: string, token?: string) =>
   coreFetch<{
     email: string;
-    otp: string;
+    delivered: true;
     expiresAt: string;
     expiresInMinutes: number;
   }>(`/api/v1/users/${id}/password-otp`, {

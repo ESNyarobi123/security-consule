@@ -243,7 +243,7 @@ export default function LoginPage() {
 
           <p className="mt-4 text-center text-sm">
             <Link href="/reset-password" className="font-semibold text-teal-700">
-              Forgot password? Use the OTP from admin
+              Forgot password? Use the code sent to your email
             </Link>
           </p>
           <p className="mt-5 text-center text-[11px] leading-relaxed text-slate-400">

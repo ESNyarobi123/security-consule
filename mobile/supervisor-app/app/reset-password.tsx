@@ -41,7 +41,7 @@ export default function ResetPasswordScreen() {
         Reset password with OTP
       </Text>
       <Text style={{ color: colors.muted, marginTop: 8, marginBottom: 16 }}>
-        Ask super admin or admin for a one-time code, then choose a new password.
+        Ask super admin or admin to email a one-time code, then choose a new password.
       </Text>
       {done ? (
         <Banner
@@ -62,7 +62,7 @@ export default function ResetPasswordScreen() {
           <View style={{ height: 10 }} />
           <Field
             icon="keypad-outline"
-            placeholder="OTP from admin"
+            placeholder="OTP from email"
             keyboardType="number-pad"
             value={otp}
             onChangeText={setOtp}
