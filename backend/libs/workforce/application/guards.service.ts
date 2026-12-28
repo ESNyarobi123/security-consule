@@ -294,12 +294,24 @@ export class GuardsService {
         organizationId,
         ...(siteFilter !== null
           ? {
-              deployments: {
-                some: {
-                  status: DeploymentStatus.ACTIVE,
-                  siteId: { in: siteFilter },
+              // Site-scoped staff see guards posted at their sites plus the
+              // relief pool registered against those sites, so names resolve
+              // on the supervisor's shifts/replacements screen.
+              OR: [
+                {
+                  deployments: {
+                    some: {
+                      status: DeploymentStatus.ACTIVE,
+                      siteId: { in: siteFilter },
+                    },
+                  },
                 },
-              },
+                {
+                  reliefSites: {
+                    some: { siteId: { in: siteFilter } },
+                  },
+                },
+              ],
             }
           : {}),
       },
@@ -324,7 +336,32 @@ export class GuardsService {
           });
     const siteById = new Map(sites.map((s) => [s.id, s]));
 
-    return rows.map((g) => this.toDto(g, siteById));
+    // Some guard profiles are not linked to an Employee row; fall back to the
+    // signed-in user's full name so lists never show an employee number as a
+    // display name.
+    const missingNameUserIds = [
+      ...new Set(
+        rows
+          .filter((g) => !g.employee?.fullName)
+          .map((g) => g.userId),
+      ),
+    ];
+    const userNames =
+      missingNameUserIds.length > 0
+        ? new Map(
+            (
+              await this.prisma.user.findMany({
+                where: {
+                  organizationId,
+                  id: { in: missingNameUserIds },
+                },
+                select: { id: true, fullName: true },
+              })
+            ).map((u) => [u.id, u.fullName]),
+          )
+        : undefined;
+
+    return rows.map((g) => this.toDto(g, siteById, userNames));
   }
 
   async updateStatus(
@@ -550,6 +587,7 @@ export class GuardsService {
   private toDto(
     g: GuardRow,
     siteById?: Map<string, { id: string; code: string; name: string }>,
+    userNames?: Map<string, string>,
   ): GuardResponseDto {
     const active = g.deployments?.[0];
     const site = active ? siteById?.get(active.siteId) : undefined;
@@ -558,6 +596,7 @@ export class GuardsService {
       id: g.id,
       organizationId: g.organizationId,
       userId: g.userId,
+      fullName: g.employee?.fullName ?? userNames?.get(g.userId) ?? null,
       employeeNumber: g.employeeNumber,
       status: g.status,
       deploymentEligible: g.deploymentEligible,

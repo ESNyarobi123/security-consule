@@ -159,7 +159,7 @@ export default function AlertsScreen() {
       renderItem={({ item }) => {
         const high = item.severity?.toUpperCase() === 'HIGH';
         const guardLabel = item.guardId
-          ? names[item.guardId] ?? item.guardId.slice(0, 8)
+          ? names[item.guardId] ?? 'Guard'
           : 'Site';
         const canEscalate =
           !item.acknowledged &&

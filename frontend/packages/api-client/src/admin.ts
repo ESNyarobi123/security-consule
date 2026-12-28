@@ -932,6 +932,14 @@ export const updateContractStatus = (
     token,
   });
 
+/** Restore a TERMINATED contract back to ACTIVE (keeps same record + links). */
+export const restoreContract = (id: string, token?: string) =>
+  coreFetch<Contract>(`/api/v1/contracts/${id}/restore`, {
+    method: 'POST',
+    body: JSON.stringify({}),
+    token,
+  });
+
 export const submitContract = (id: string, token?: string) =>
   coreFetch<Contract>(`/api/v1/contracts/${id}/submit`, {
     method: 'POST',

@@ -453,6 +453,39 @@ export class ContractsService {
     return this.toDtoEnriched(updated);
   }
 
+  /**
+   * Restore a TERMINATED contract back to ACTIVE (e.g. termination was
+   * reversed or recorded by mistake). Keeps the same contract record and
+   * deployment/invoice links; intentionally separate from generic status
+   * transitions so termination stays an auditable event.
+   */
+  async restore(id: string, user: AuthUser): Promise<ContractResponseDto> {
+    const existing = await this.findOrThrow(id, user.organizationId);
+    if (existing.status !== ContractStatus.TERMINATED) {
+      throw new BadRequestException({
+        error: 'CONTRACT_NOT_TERMINATED',
+        message: `Only TERMINATED contracts can be restored (now ${existing.status})`,
+      });
+    }
+
+    const updated = await this.prisma.contract.update({
+      where: { id },
+      data: { status: ContractStatus.ACTIVE, version: { increment: 1 } },
+    });
+
+    await this.audit.record({
+      organizationId: user.organizationId,
+      actorId: user.id,
+      action: 'contract.restored',
+      resourceType: 'Contract',
+      resourceId: id,
+      before: existing,
+      after: updated,
+    });
+
+    return this.toDtoEnriched(updated);
+  }
+
   async submit(id: string, user: AuthUser): Promise<ContractResponseDto> {
     const existing = await this.findOrThrow(id, user.organizationId);
     if (existing.status !== ContractStatus.DRAFT) {

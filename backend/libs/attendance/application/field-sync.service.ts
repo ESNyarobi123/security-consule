@@ -1,4 +1,9 @@
-import { Injectable, ForbiddenException, BadRequestException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  HttpException,
+  Injectable,
+} from '@nestjs/common';
 import { AuthUser } from '@pssms/shared';
 import { AttendanceService } from './attendance.service';
 import { AlertnessService } from './alertness.service';
@@ -256,7 +261,7 @@ export class FieldSyncService {
             });
         }
       } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Sync failed';
+        const msg = this.rejectionMessage(err);
         const isDup = msg.toLowerCase().includes('unique');
         results.push({
           clientEventId: event.clientEventId,
@@ -267,5 +272,30 @@ export class FieldSyncService {
     }
 
     return results;
+  }
+
+  /**
+   * Nest HttpException messages built from an object response otherwise reach
+   * the phone as "[object Object]" (e.g. NO_OPEN_ATTENDANCE). Extract the
+   * human message so the guard/outbox can explain why a record was rejected.
+   */
+  private rejectionMessage(err: unknown): string {
+    if (err instanceof HttpException) {
+      const response = err.getResponse();
+      if (typeof response === 'string') return response;
+      if (response && typeof response === 'object') {
+        const body = response as { message?: unknown; error?: unknown };
+        if (Array.isArray(body.message)) {
+          return body.message.map(String).join(', ');
+        }
+        if (typeof body.message === 'string' && body.message.trim()) {
+          return body.message;
+        }
+        if (typeof body.error === 'string' && body.error.trim()) {
+          return body.error;
+        }
+      }
+    }
+    return err instanceof Error ? err.message : 'Sync failed';
   }
 }

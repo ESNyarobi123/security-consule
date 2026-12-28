@@ -212,8 +212,13 @@ export default function AttendanceScreen() {
             clockable.map((d) => (
               <Card key={d.id}>
                 <Text style={{ color: colors.ink, fontSize: 16, fontWeight: '700' }}>
-                  {names[d.guardId] ?? d.guardId.slice(0, 8)}
+                  {names[d.guardId] ?? 'Guard'}
                 </Text>
+                {d.postCode || d.postName ? (
+                  <Text style={{ color: colors.accentInk, fontSize: 12, fontWeight: '700' }}>
+                    Post {d.postCode ?? ''}{d.postName ? ` · ${d.postName}` : ''}
+                  </Text>
+                ) : null}
                 <StatusPill value="Not clocked in" />
                 <Field
                   icon="create-outline"
@@ -258,7 +263,7 @@ export default function AttendanceScreen() {
         return (
           <Card>
             <Text style={{ color: colors.ink, fontSize: 16, fontWeight: '700' }}>
-              {names[item.guardId] ?? item.guardId.slice(0, 8)}
+              {names[item.guardId] ?? 'Guard'}
             </Text>
             <StatusPill value={item.clockOutAt ? 'Clocked out' : 'On duty'} />
             <Text style={{ color: colors.muted, fontSize: 13 }}>

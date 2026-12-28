@@ -204,6 +204,23 @@ export class ContractsController {
     return this.service.reject(id, dto.reason, user);
   }
 
+  @Post(':id/restore')
+  @UseGuards(PermissionsGuard)
+  @RequirePermissions('contracts.manage')
+  @ApiOperation({
+    summary: 'Restore a TERMINATED contract back to ACTIVE',
+    description:
+      'Reverses termination on the same contract record; linked deployments and invoices are kept.',
+  })
+  @ApiOkResponse({ type: ContractResponseDto })
+  restore(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthUser,
+  ) {
+    assertStaff(user);
+    return this.service.restore(id, user);
+  }
+
   @Patch(':id/status')
   @UseGuards(PermissionsGuard)
   @RequirePermissions('contracts.manage')

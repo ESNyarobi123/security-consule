@@ -3,7 +3,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { PrismaService, AuthUser, ORG_WIDE_SITE_VIEW_ROLES } from '@pssms/shared';
+import { PrismaService, AuthUser, isOrgWideSiteViewer } from '@pssms/shared';
 import { AuditService } from '@pssms/audit';
 import {
   BranchResponseDto,
@@ -74,7 +74,7 @@ export class BranchesService {
 
   /** `null` = org-wide; otherwise the branch ids in the caller's scope. */
   private async resolveBranchScope(user: AuthUser): Promise<string[] | null> {
-    if (user.roles.some((r) => ORG_WIDE_SITE_VIEW_ROLES.has(r))) return null;
+    if (isOrgWideSiteViewer(user)) return null;
 
     const allowed = new Set<string>(user.allowedBranchIds ?? []);
     if (allowed.size === 0 && (user.allowedSiteIds ?? []).length === 0) {

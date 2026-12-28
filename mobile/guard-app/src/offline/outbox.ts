@@ -188,10 +188,19 @@ export async function listOutbox(): Promise<OutboxRow[]> {
   return rows.map(mapRow);
 }
 
+/**
+ * Rows still waiting for the office. Server-REJECTED rows are deliberately
+ * NOT counted: they will not become valid by retrying, and counting them made
+ * the home pill/badge claim work was still pending forever.
+ */
 export async function countPending(): Promise<number> {
   const db = await getDb();
+  const ownerId = await currentOwnerId();
   const row = await db.getFirstAsync<{ c: number }>(
-    `SELECT COUNT(*) as c FROM sync_outbox WHERE status IN ('PENDING', 'SYNCING', 'REJECTED')`,
+    `SELECT COUNT(*) as c FROM sync_outbox
+     WHERE status IN ('PENDING', 'SYNCING')
+       AND (owner_id = ? OR owner_id IS NULL)`,
+    [ownerId],
   );
   return row?.c ?? 0;
 }
@@ -205,18 +214,37 @@ export async function countPending(): Promise<number> {
  *  - owner_id filter: another guard's queued events must never be pushed
  *    under this guard's token (CLOCK_IN is attributed to the caller).
  *    NULL owners are pre-migration rows and are claimed once, on send.
+ *
+ * Guard auto-sync fix (2026-12-28): REJECTED rows are excluded. They used to
+ * be retried on every automatic flush (e.g. the 15-minute LOCATION_PING after
+ * the server closed the attendance), so the phone re-sent them forever and the
+ * guard saw an unexplained rejection banner without touching anything. A
+ * rejected row stays visible in Sync history with the office's reason; it is
+ * never resent automatically.
  */
 export async function listSyncable(): Promise<OutboxRow[]> {
   const db = await getDb();
   const ownerId = await currentOwnerId();
   const rows = await db.getAllAsync<SqlRow>(
     `SELECT * FROM sync_outbox
-     WHERE status IN ('PENDING', 'SYNCING', 'REJECTED')
+     WHERE status IN ('PENDING', 'SYNCING')
        AND (owner_id = ? OR owner_id IS NULL)
      ORDER BY id ASC`,
     [ownerId],
   );
   return rows.map(mapRow);
+}
+
+/** Remove rejected history rows so the guard can clear stale failures. */
+export async function discardRejected(): Promise<void> {
+  const db = await getDb();
+  const ownerId = await currentOwnerId();
+  await db.runAsync(
+    `DELETE FROM sync_outbox
+     WHERE status = 'REJECTED'
+       AND (owner_id = ? OR owner_id IS NULL)`,
+    [ownerId],
+  );
 }
 
 export async function markSyncing(ids: number[]): Promise<void> {

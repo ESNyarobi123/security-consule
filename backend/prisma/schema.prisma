@@ -294,6 +294,7 @@ model Site {
   updatedAt      DateTime     @updatedAt @map("updated_at")
   createdBy      String?      @map("created_by")
   gates          Gate[]
+  posts          SitePost[]
   branch         Branch       @relation(fields: [branchId], references: [id])
   organization   Organization @relation(fields: [organizationId], references: [id])
 
@@ -316,6 +317,26 @@ model Gate {
 
   @@unique([organizationId, siteId, code])
   @@map("gates")
+  @@schema("enterprise")
+}
+
+/// Guard duty post inside a geofenced site (distinct from access-point gates).
+model SitePost {
+  id             String   @id @default(uuid())
+  organizationId String   @map("organization_id")
+  siteId         String   @map("site_id")
+  code           String
+  name           String
+  description    String?
+  isActive       Boolean  @default(true) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+  createdBy      String?  @map("created_by")
+  site           Site     @relation(fields: [siteId], references: [id])
+
+  @@unique([organizationId, siteId, code])
+  @@index([organizationId, siteId])
+  @@map("site_posts")
   @@schema("enterprise")
 }
 
@@ -870,6 +891,8 @@ model GuardDeployment {
   organizationId String           @map("organization_id")
   guardId        String           @map("guard_id")
   siteId         String           @map("site_id")
+  /// Optional duty post within the site (enterprise.site_posts.id).
+  postId         String?          @map("post_id")
   contractId     String?          @map("contract_id")
   startDate      DateTime         @map("start_date")
   endDate        DateTime?        @map("end_date")

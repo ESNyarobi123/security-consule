@@ -1195,6 +1195,11 @@ export class AttendanceService {
       longitude: number | null;
       geofenceRadiusM: number;
     } | null;
+    post: {
+      id: string;
+      code: string;
+      name: string;
+    } | null;
     shift: {
       id: string;
       name: string;
@@ -1265,6 +1270,17 @@ export class AttendanceService {
       }
     }
 
+    const post = deployment?.postId
+      ? await this.prisma.sitePost.findFirst({
+          where: {
+            id: deployment.postId,
+            organizationId: user.organizationId,
+            siteId: deployment.siteId,
+          },
+          select: { id: true, code: true, name: true },
+        })
+      : null;
+
     const now = new Date();
     const assignments = await this.prisma.shiftAssignment.findMany({
       where: {
@@ -1311,6 +1327,7 @@ export class AttendanceService {
       employeeNumber: guard.employeeNumber,
       fullName: user.fullName ?? null,
       site,
+      post,
       shift: current
         ? {
             id: current.shift.id,

@@ -404,11 +404,29 @@ export class IncidentsService {
     return this.toDto(updated, site ?? undefined, user, names);
   }
 
+  /**
+   * Incident records are operational records: guards may report and read
+   * their own, but editing or deleting them belongs to supervisors/staff.
+   * Staff accounts that also carry GUARD are not self-scoped (see helper).
+   */
+  private assertCanMutateIncidentRecord(
+    user: AuthUser,
+    action: 'edit' | 'delete',
+  ): void {
+    if (isGuardSelfScoped(user)) {
+      throw new ForbiddenException({
+        error: 'GUARD_INCIDENT_MUTATION_DENIED',
+        message: `Guards cannot ${action} incident records — ask a supervisor`,
+      });
+    }
+  }
+
   async update(
     id: string,
     dto: UpdateIncidentDto,
     user: AuthUser,
   ): Promise<IncidentResponseDto> {
+    this.assertCanMutateIncidentRecord(user, 'edit');
     const existing = await this.prisma.incident.findFirst({
       where: { id, organizationId: user.organizationId },
     });
@@ -484,6 +502,7 @@ export class IncidentsService {
     id: string,
     user: AuthUser,
   ): Promise<{ deleted: true; id: string }> {
+    this.assertCanMutateIncidentRecord(user, 'delete');
     const existing = await this.prisma.incident.findFirst({
       where: { id, organizationId: user.organizationId },
     });

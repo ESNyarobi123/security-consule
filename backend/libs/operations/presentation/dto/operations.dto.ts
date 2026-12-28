@@ -384,6 +384,13 @@ export class CreateDeploymentDto {
   contractId!: string;
   @ApiProperty() @IsDateString() startDate!: string;
   @ApiPropertyOptional() @IsOptional() @IsDateString() endDate?: string;
+  @ApiPropertyOptional({
+    description: 'Optional guard duty post within the site (not a gate)',
+    nullable: true,
+  })
+  @IsOptional()
+  @IsString()
+  postId?: string | null;
 }
 
 export class UpdateDeploymentDto {
@@ -395,12 +402,22 @@ export class UpdateDeploymentDto {
   @IsOptional()
   @IsDateString()
   endDate?: string | null;
+  @ApiPropertyOptional({
+    description: 'Guard duty post within the site; null clears it',
+    nullable: true,
+  })
+  @IsOptional()
+  @IsString()
+  postId?: string | null;
 }
 
 export class DeploymentResponseDto {
   @ApiProperty() id!: string;
   @ApiProperty() guardId!: string;
   @ApiProperty() siteId!: string;
+  @ApiPropertyOptional() postId?: string | null;
+  @ApiPropertyOptional() postCode?: string | null;
+  @ApiPropertyOptional() postName?: string | null;
   @ApiProperty() contractId!: string | null;
   @ApiPropertyOptional() contractNumber?: string | null;
   @ApiPropertyOptional() customerId?: string | null;

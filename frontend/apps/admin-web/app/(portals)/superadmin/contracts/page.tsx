@@ -14,6 +14,7 @@ import {
   listDocuments,
   listSites,
   rejectContract,
+  restoreContract,
   scanExpiringContracts,
   submitContract,
   updateContract,
@@ -452,6 +453,23 @@ export default function ContractsPage() {
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Status update failed');
+    }
+  }
+
+  async function onRestore(id: string) {
+    if (
+      !window.confirm(
+        'Restore this terminated contract back to ACTIVE? Linked deployments and invoices stay on the same contract.',
+      )
+    ) {
+      return;
+    }
+    setError(null);
+    try {
+      await restoreContract(id);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Restore failed');
     }
   }
 
@@ -954,6 +972,16 @@ export default function ContractsPage() {
                         className="text-xs font-medium text-[#0067b8] hover:underline"
                       >
                         Mark active
+                      </button>
+                    ) : null}
+                    {r.status === 'TERMINATED' ? (
+                      <button
+                        type="button"
+                        onClick={() => void onRestore(r.id)}
+                        className="text-xs font-medium text-emerald-700 hover:underline"
+                        title="Restore this terminated contract to ACTIVE"
+                      >
+                        Restore contract
                       </button>
                     ) : null}
                   </div>

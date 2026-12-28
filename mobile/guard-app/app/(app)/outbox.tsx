@@ -4,7 +4,7 @@ import { useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { DEVICE_TIME_DISCLAIMER } from '@/constants/config';
 import { useOnline } from '@/hooks/useOnline';
-import { listOutbox } from '@/offline/outbox';
+import { discardRejected, listOutbox } from '@/offline/outbox';
 import type { FieldEventType, OutboxRow, OutboxStatus } from '@/offline/types';
 import { syncOutboxNow } from '@/services/sync';
 import { colors } from '@/ui/theme';
@@ -54,9 +54,11 @@ export default function OutboxScreen() {
         (r.status === 'PENDING' || r.status === 'SYNCING')) ||
       (filter === 'Rejected' && r.status === 'REJECTED'),
   );
+  // Server-rejected rows are never auto-resent; only waiting rows are sendable.
   const sendable = rows.filter(
-    (r) => r.status === 'PENDING' || r.status === 'REJECTED',
+    (r) => r.status === 'PENDING' || r.status === 'SYNCING',
   ).length;
+  const rejectedCount = rows.filter((r) => r.status === 'REJECTED').length;
   const [busy, setBusy] = useState(false);
   const [summary, setSummary] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -70,6 +72,17 @@ export default function OutboxScreen() {
       void refresh();
     }, [refresh]),
   );
+
+  async function onDiscardRejected() {
+    setError(null);
+    setSummary(null);
+    try {
+      await discardRejected();
+      await refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not clear rejected records');
+    }
+  }
 
   async function onSync() {
     setBusy(true);
@@ -110,7 +123,7 @@ export default function OutboxScreen() {
             <Button
               label={
                 online
-                  ? `Send ${sendable} saved event${sendable === 1 ? '' : 's'}`
+                  ? `Send ${sendable} waiting event${sendable === 1 ? '' : 's'}`
                   : 'Waiting for a connection'
               }
               icon="cloud-upload-outline"
@@ -118,6 +131,21 @@ export default function OutboxScreen() {
               disabled={!online || sendable === 0}
               onPress={() => void onSync()}
             />
+            {rejectedCount > 0 ? (
+              <>
+                <Banner
+                  tone="warn"
+                  icon="alert-circle-outline"
+                  text={`${rejectedCount} record${rejectedCount === 1 ? '' : 's'} was not accepted by the office. Rejected records are not resent automatically.`}
+                />
+                <Button
+                  label={`Discard ${rejectedCount} rejected record${rejectedCount === 1 ? '' : 's'}`}
+                  icon="trash-outline"
+                  tone="ghost"
+                  onPress={() => void onDiscardRejected()}
+                />
+              </>
+            ) : null}
             {summary ? (
               <Banner tone="ok" icon="checkmark-circle" text={summary} />
             ) : null}

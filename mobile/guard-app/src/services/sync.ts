@@ -31,7 +31,8 @@ export type SyncSummary = {
 const SYNC_CHUNK_SIZE = 50;
 
 /**
- * Push PENDING/SYNCING/REJECTED outbox rows to core-api POST /field/sync.
+ * Push PENDING/SYNCING outbox rows to core-api POST /field/sync.
+ * REJECTED rows are never auto-resent (see listSyncable).
  * Guard attendance only — never customers/access/payroll.
  */
 export async function syncOutboxNow(): Promise<SyncSummary> {
@@ -70,12 +71,19 @@ export async function syncOutboxNow(): Promise<SyncSummary> {
           result.message,
         );
 
+        const row = byClientId.get(result.clientEventId);
         if (result.status === 'ACCEPTED' || result.status === 'DUPLICATE') {
-          const row = byClientId.get(result.clientEventId);
           if (row?.eventType === 'CLOCK_IN' && result.serverId) {
             await setOpenAttendanceId(result.serverId);
           }
           if (row?.eventType === 'CLOCK_OUT') {
+            await clearOpenAttendanceId();
+          }
+        } else if (result.status === 'REJECTED' && row?.eventType === 'LOCATION_PING') {
+          // The server no longer has an open attendance for this ping (closed
+          // from the office or a previous clock-out). Stop the 15-minute timer
+          // from minting more rejected pings until the guard clocks in again.
+          if (/no open attendance|NO_OPEN_ATTENDANCE/i.test(result.message ?? '')) {
             await clearOpenAttendanceId();
           }
         }

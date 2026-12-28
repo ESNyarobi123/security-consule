@@ -25,6 +25,11 @@ export const BRANCH_TABS = [
     permission: 'operations.manage',
   },
   {
+    href: '/branch/site-posts',
+    label: 'Site posts',
+    permission: 'operations.manage',
+  },
+  {
     href: '/branch/deployments',
     label: 'Deployments',
     permission: 'operations.manage',

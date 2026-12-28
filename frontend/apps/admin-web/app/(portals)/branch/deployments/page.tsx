@@ -7,12 +7,14 @@ import {
   listDeploymentContractOptions,
   listDeployments,
   listGuards,
+  listSitePosts,
   listSites,
   updateDeployment,
   type Deployment,
   type DeploymentContractOption,
   type Guard,
   type Site,
+  type SitePost,
 } from '@pssms/api-client';
 import {
   Modal,
@@ -61,6 +63,7 @@ export default function BranchDeploymentsPage() {
   const [rows, setRows] = useState<Deployment[]>([]);
   const [guards, setGuards] = useState<Guard[]>([]);
   const [sites, setSites] = useState<Site[]>([]);
+  const [posts, setPosts] = useState<SitePost[]>([]);
   const [contracts, setContracts] = useState<DeploymentContractOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -74,16 +77,18 @@ export default function BranchDeploymentsPage() {
     setLoading(true);
     setError(null);
     try {
-      const [d, g, s, c] = await Promise.all([
+      const [d, g, s, c, p] = await Promise.all([
         listDeployments(),
         listGuards(),
         listSites(),
         listDeploymentContractOptions(),
+        listSitePosts().catch(() => []),
       ]);
       setRows(d);
       setGuards(g);
       setSites(s);
       setContracts(c.rows);
+      setPosts(p);
     } catch (err) {
       setError(formatApiError(err));
     } finally {
@@ -171,6 +176,8 @@ export default function BranchDeploymentsPage() {
         (g.secondary ?? '').toLowerCase().includes(q) ||
         site.primary.toLowerCase().includes(q) ||
         (site.secondary ?? '').toLowerCase().includes(q) ||
+        (r.postCode ?? '').toLowerCase().includes(q) ||
+        (r.postName ?? '').toLowerCase().includes(q) ||
         (r.contractNumber ?? '').toLowerCase().includes(q) ||
         r.status.toLowerCase().includes(q)
       );
@@ -210,7 +217,7 @@ export default function BranchDeploymentsPage() {
   return (
     <BranchShell
       title="Deployments"
-      description="Assign guards to sites under a billable contract that covers the site. Ending sets ENDED (no payroll side-effects)."
+      description="Assign guards to sites and optional site posts under a billable contract that covers the site. Ending sets ENDED (no payroll side-effects)."
       actions={
         <>
           <button
@@ -358,6 +365,7 @@ export default function BranchDeploymentsPage() {
         <CreateDeploymentModal
           guards={guards}
           sites={sites}
+          posts={posts}
           contracts={billableContracts}
           onClose={() => setCreateOpen(false)}
           onCreated={async () => {
@@ -372,6 +380,7 @@ export default function BranchDeploymentsPage() {
           editing={editRow}
           guards={guards}
           sites={sites}
+          posts={posts}
           contracts={billableContracts}
           onClose={() => setEditRow(null)}
           onCreated={async () => {
@@ -388,6 +397,7 @@ function CreateDeploymentModal({
   editing,
   guards,
   sites,
+  posts,
   contracts,
   onClose,
   onCreated,
@@ -395,6 +405,7 @@ function CreateDeploymentModal({
   editing?: Deployment | null;
   guards: Guard[];
   sites: Site[];
+  posts: SitePost[];
   contracts: DeploymentContractOption[];
   onClose: () => void;
   onCreated: () => Promise<void>;
@@ -411,6 +422,7 @@ function CreateDeploymentModal({
     editing?.contractId ?? contracts[0]?.id ?? '',
   );
   const [siteId, setSiteId] = useState(editing?.siteId ?? '');
+  const [postId, setPostId] = useState(editing?.postId ?? '');
   const [startDate, setStartDate] = useState(
     editing ? editing.startDate.slice(0, 10) : new Date().toISOString().slice(0, 10),
   );
@@ -446,6 +458,22 @@ function CreateDeploymentModal({
     }
   }, [contractSites, siteId]);
 
+  const sitePosts = useMemo(
+    () =>
+      posts.filter(
+        (p) =>
+          p.siteId === siteId &&
+          (p.isActive || (editing?.postId && p.id === editing.postId)),
+      ),
+    [posts, siteId, editing?.postId],
+  );
+
+  useEffect(() => {
+    if (postId && !sitePosts.some((p) => p.id === postId)) {
+      setPostId('');
+    }
+  }, [sitePosts, postId]);
+
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     if (!guardId) {
@@ -476,6 +504,7 @@ function CreateDeploymentModal({
           guardId,
           siteId,
           contractId,
+          postId: postId || null,
           startDate: new Date(startDate).toISOString(),
           endDate: endDate ? new Date(endDate).toISOString() : null,
         });
@@ -484,6 +513,7 @@ function CreateDeploymentModal({
           guardId,
           siteId,
           contractId,
+          ...(postId ? { postId } : {}),
           startDate: new Date(startDate).toISOString(),
           ...(endDate
             ? { endDate: new Date(endDate).toISOString() }
@@ -587,6 +617,29 @@ function CreateDeploymentModal({
               ))
             )}
           </select>
+        </label>
+        <label className="block text-xs font-medium text-[#605e5c]">
+          Site post (optional)
+          <select
+            className={`${inputCls} mt-1`}
+            value={postId}
+            onChange={(e) => setPostId(e.target.value)}
+            disabled={!siteId}
+          >
+            <option value="">No specific post</option>
+            {sitePosts.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.code} — {p.name}
+                {p.isActive ? '' : ' (inactive)'}
+              </option>
+            ))}
+          </select>
+          {sitePosts.length === 0 ? (
+            <span className="mt-1 block text-[11px] text-[#605e5c]">
+              No site posts exist for this site yet. Create them under Branch
+              Ops → Site posts (posts are not gates).
+            </span>
+          ) : null}
         </label>
         <label className="block text-xs font-medium text-[#605e5c]">
           Start date

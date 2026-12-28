@@ -179,6 +179,18 @@ export default function HomeScreen() {
               {pending === null ? 'Checking queue…' : pending + ' to sync'}
             </Text>
           </View>
+          {duty?.post ? (
+            <View style={styles.pill}>
+              <Ionicons
+                name="location-outline"
+                size={13}
+                color={colors.accent}
+              />
+              <Text style={styles.pillText}>
+                Post {duty.post.code} · {duty.post.name}
+              </Text>
+            </View>
+          ) : null}
           <View style={[styles.pill, onPost ? styles.pillOn : undefined]}>
             <Ionicons
               name={onPost ? 'radio-button-on' : 'radio-button-off'}

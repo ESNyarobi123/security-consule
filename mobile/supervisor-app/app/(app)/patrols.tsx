@@ -308,7 +308,7 @@ export default function PatrolsScreen() {
                       <Text style={{ color: colors.ink, flex: 1, fontWeight: '600' }}>
                         {checkpoint
                           ? `${checkpoint.code} · ${checkpoint.name}`
-                          : id.slice(0, 8)}
+                          : 'Checkpoint'}
                       </Text>
                       <Pressable
                         hitSlop={8}
@@ -459,7 +459,7 @@ export default function PatrolsScreen() {
               {scan.checkpointCode ?? scan.checkpointName ?? 'Checkpoint'}
             </Text>
             <Text style={{ color: colors.muted, fontSize: 13 }}>
-              {names[scan.guardId] ?? scan.guardId.slice(0, 8)} ·{' '}
+              {names[scan.guardId] ?? 'Guard'} ·{' '}
               {new Date(scan.scannedAt).toLocaleString()}
             </Text>
           </Card>

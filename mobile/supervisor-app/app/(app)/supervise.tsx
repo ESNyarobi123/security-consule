@@ -156,12 +156,15 @@ export default function SuperviseScreen() {
           <Card>
             <Text style={{ color: colors.accentInk, fontSize: 12, fontWeight: '700' }}>
               {item.site}
+              {deployment.postCode || deployment.postName
+                ? ` · Post ${deployment.postCode ?? ''}${deployment.postName ? ` (${deployment.postName})` : ''}`
+                : ''}
             </Text>
             <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
               <IconBadge name="person-outline" />
               <View style={{ flex: 1, gap: 4 }}>
                 <Text style={{ color: colors.ink, fontSize: 16, fontWeight: '700' }}>
-                  {names[deployment.guardId] ?? deployment.guardId.slice(0, 8)}
+                  {names[deployment.guardId] ?? 'Guard'}
                 </Text>
                 <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
                   <StatusPill value={deployment.status} />

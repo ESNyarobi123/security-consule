@@ -15,11 +15,11 @@ import { useOnline } from '@/hooks/useOnline';
 import { useSiteDuty } from '@/hooks/useSiteDuty';
 import { listFieldAlerts } from '@/services/alerts';
 import { listPendingAlertness } from '@/services/alertness';
-import { listAttendance, type SupervisorVisitSite } from '@/services/attendance';
+import { listAttendance, type SupervisorBranchScope, type SupervisorVisitSite } from '@/services/attendance';
 import { listIncidents } from '@/services/incidents';
 import { listDeployments } from '@/services/operations';
 import { colors } from '@/ui/theme';
-import { Banner, Choice, Choices, Section, StatusPill } from '@/ui/ui';
+import { Banner, Card, Choice, Choices, Empty, Section, StatusPill } from '@/ui/ui';
 import type { IconName } from '@/ui/ui';
 
 type BoardCounts = {
@@ -51,36 +51,102 @@ function bump(counts: BoardCounts, patch: Partial<BoardCounts>): BoardCounts {
   };
 }
 
+/** Focus tokens: 'dedicated' | 'site:<id>' | 'branch:<id>' | 'branches'. */
+function defaultFocus(
+  mineSites: SupervisorVisitSite[],
+  branchScope: SupervisorBranchScope[],
+): string {
+  if (mineSites.length > 0) return 'dedicated';
+  if (branchScope.length === 1) return `branch:${branchScope[0].id}`;
+  if (branchScope.length > 1) return 'branches';
+  return 'dedicated';
+}
+
 export default function LiveBoardScreen() {
   const { user } = useAuth();
   const online = useOnline();
   const {
     ready,
     sites,
-    site,
+    dedicatedSites,
+    branchScope,
     error: siteError,
     refresh: refreshSite,
     selectSite,
   } = useSiteDuty();
-  // 'all' = roll-up across every assigned site; otherwise a site id.
-  const [focus, setFocus] = useState<'all' | string>('all');
+  const [focus, setFocus] = useState<string>('dedicated');
   const [bySite, setBySite] = useState<Record<string, BoardCounts>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const multi = sites.length > 1;
-  // A single-site supervisor always sees their one site's view.
-  const focusId = focus === 'all' && !multi ? (site?.id ?? 'all') : focus;
-  const rollUp = focusId === 'all';
-  const focusedSite =
-    focusId === 'all' ? null : (sites.find((s) => s.id === focusId) ?? null);
+  // A site-scoped supervisor has direct site grants; an overall supervisor is
+  // granted a branch (the backend expands it into active sites). Older API
+  // responses may omit `dedicated` — treat that as "all mine" when no branch.
+  const hasDedicatedFlag = sites.some((s) => s.dedicated === true);
+  const legacyAllMine =
+    sites.length > 0 && branchScope.length === 0 && !hasDedicatedFlag;
+  const mineSites = useMemo(
+    () =>
+      dedicatedSites.length > 0
+        ? dedicatedSites
+        : legacyAllMine
+          ? sites
+          : [],
+    [dedicatedSites, legacyAllMine, sites],
+  );
+  const isOverall = branchScope.length > 0;
 
-  // Keep the focus honest when the allowlist shrinks after a refresh.
+  // Keep the focus on a valid option when access changes after a refresh.
   useEffect(() => {
-    if (focus !== 'all' && !sites.some((s) => s.id === focus)) {
-      setFocus('all');
+    if (!ready) return;
+    if (focus === 'dedicated') {
+      if (mineSites.length === 0 && branchScope.length > 0) {
+        setFocus(defaultFocus(mineSites, branchScope));
+      }
+      return;
     }
-  }, [sites, focus]);
+    if (focus === 'branches') {
+      if (branchScope.length === 0) {
+        setFocus(defaultFocus(mineSites, branchScope));
+      }
+      return;
+    }
+    if (focus.startsWith('site:')) {
+      const id = focus.slice(5);
+      if (!mineSites.some((s) => s.id === id)) {
+        setFocus(defaultFocus(mineSites, branchScope));
+      }
+      return;
+    }
+    if (focus.startsWith('branch:')) {
+      const id = focus.slice(7);
+      if (!branchScope.some((b) => b.id === id)) {
+        setFocus(defaultFocus(mineSites, branchScope));
+      }
+    }
+  }, [ready, focus, mineSites, branchScope]);
+
+  const focusSiteIds = useMemo(() => {
+    if (!ready) return [];
+    const known = new Set(sites.map((s) => s.id));
+    if (focus.startsWith('site:')) {
+      const id = focus.slice(5);
+      return known.has(id) ? [id] : [];
+    }
+    if (focus.startsWith('branch:')) {
+      const branch = branchScope.find((b) => b.id === focus.slice(7));
+      return (branch?.siteIds ?? []).filter((id) => known.has(id));
+    }
+    if (focus === 'branches') {
+      return [
+        ...new Set(
+          branchScope.flatMap((b) => b.siteIds).filter((id) => known.has(id)),
+        ),
+      ];
+    }
+    return mineSites.map((s) => s.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, focus, branchScope, mineSites, sites]);
 
   const loadCounts = useCallback(async () => {
     if (!online || sites.length === 0) return;
@@ -141,12 +207,57 @@ export default function LiveBoardScreen() {
     return () => clearInterval(id);
   }, [online, sites.length, loadCounts]);
 
-  const totals = useMemo(
-    () =>
-      Object.values(bySite).reduce((sum, counts) => bump(sum, counts), EMPTY),
+  const countsFor = useCallback(
+    (siteIds: string[]) =>
+      siteIds.reduce(
+        (sum, id) => bump(sum, bySite[id] ?? EMPTY),
+        EMPTY,
+      ),
     [bySite],
   );
-  const shown = rollUp ? totals : (bySite[focusId] ?? EMPTY);
+
+  const shown = useMemo(
+    () => countsFor(focusSiteIds),
+    [countsFor, focusSiteIds],
+  );
+
+  const activeBranch = focus.startsWith('branch:')
+    ? branchScope.find((b) => b.id === focus.slice(7))
+    : focus === 'branches'
+      ? null
+      : null;
+  const focusedSite = focus.startsWith('site:')
+    ? (sites.find((s) => s.id === focus.slice(5)) ?? null)
+    : null;
+  const rolledUp = !focusedSite;
+  const scopeTitle = !ready
+    ? 'Loading sites…'
+    : sites.length === 0
+      ? 'No site assigned'
+      : focus === 'branches'
+        ? `All branches · ${branchScope.length}`
+        : activeBranch
+          ? activeBranch.name
+          : focusedSite
+            ? focusedSite.name
+            : isOverall && mineSites.length === 0
+              ? branchScope[0]?.name ?? 'Ops branch'
+              : mineSites.length > 1
+                ? `My sites · ${mineSites.length}`
+                : (mineSites[0]?.name ?? 'No site assigned');
+  const scopeSubtitle = !ready
+    ? ''
+    : focus === 'branches'
+      ? 'Ops branch roll-up'
+      : activeBranch
+        ? `Ops branch · ${focusSiteIds.length} site${focusSiteIds.length === 1 ? '' : 's'}`
+        : focusedSite
+          ? focusedSite.code
+          : isOverall && mineSites.length === 0
+            ? 'Overall branch supervision'
+            : mineSites.length > 0
+              ? `${mineSites.length} dedicated site${mineSites.length === 1 ? '' : 's'}`
+              : '';
 
   const today = new Date().toLocaleDateString(undefined, {
     weekday: 'long',
@@ -154,8 +265,14 @@ export default function LiveBoardScreen() {
     month: 'long',
   });
 
+  const showChoices =
+    ready &&
+    (mineSites.length > 1 ||
+      branchScope.length > 0 ||
+      (mineSites.length > 0 && isOverall));
+
   const onPickSite = (id: string) => {
-    setFocus(id);
+    setFocus(`site:${id}`);
     void selectSite(id);
   };
 
@@ -176,23 +293,10 @@ export default function LiveBoardScreen() {
     >
       <View style={styles.hero}>
         <Text style={styles.kicker}>{today}</Text>
-        <Text style={styles.siteName}>
-          {!ready
-            ? 'Loading sites…'
-            : sites.length === 0
-              ? 'No site assigned'
-              : rollUp
-                ? `All sites · ${sites.length}`
-                : (focusedSite?.name ?? 'No site assigned')}
-        </Text>
+        <Text style={styles.siteName}>{scopeTitle}</Text>
         <Text style={styles.officer}>
           {user?.fullName ?? 'Supervisor'}
-          {ready && sites.length > 0 && !rollUp
-            ? ` · ${focusedSite?.code ?? ''}`
-            : ''}
-          {ready && rollUp && sites.length > 0
-            ? ` · ${sites.length} site${sites.length === 1 ? '' : 's'}`
-            : ''}
+          {scopeSubtitle ? ` · ${scopeSubtitle}` : ''}
         </Text>
         <View style={styles.pills}>
           <View style={[styles.pill, online ? styles.pillOn : styles.pillOff]}>
@@ -230,40 +334,95 @@ export default function LiveBoardScreen() {
         />
       ) : null}
 
-      {multi && ready ? (
+      {showChoices ? (
         <Choices>
-          <Choice
-            label={`All sites ${sites.length}`}
-            icon="layers-outline"
-            active={focus === 'all'}
-            onPress={() => setFocus('all')}
-          />
-          {sites.map((item) => (
+          {mineSites.length > 1 ? (
+            <Choice
+              label={`My sites ${mineSites.length}`}
+              icon="layers-outline"
+              active={focus === 'dedicated'}
+              onPress={() => setFocus('dedicated')}
+            />
+          ) : null}
+          {mineSites.map((item) => (
             <Choice
               key={item.id}
               label={item.code}
               icon="location-outline"
-              active={item.id === focus}
+              active={focus === `site:${item.id}`}
               onPress={() => onPickSite(item.id)}
+            />
+          ))}
+          {branchScope.length > 1 ? (
+            <Choice
+              label={`All branches ${branchScope.length}`}
+              icon="business-outline"
+              active={focus === 'branches'}
+              onPress={() => setFocus('branches')}
+            />
+          ) : null}
+          {branchScope.map((branch) => (
+            <Choice
+              key={branch.id}
+              label={branch.name}
+              icon="business-outline"
+              active={focus === `branch:${branch.id}`}
+              onPress={() => setFocus(`branch:${branch.id}`)}
             />
           ))}
         </Choices>
       ) : null}
 
       <Section title="Your sites" icon="business-outline" />
-      {sites.map((item) => (
-        <SiteCard
-          key={item.id}
-          site={item}
-          counts={bySite[item.id] ?? EMPTY}
-          showCounts={ready && multi}
-          active={item.id === focus}
-          onPress={() => onPickSite(item.id)}
-        />
-      ))}
+      {mineSites.length > 0 ? (
+        mineSites.map((item) => (
+          <SiteCard
+            key={item.id}
+            site={item}
+            counts={bySite[item.id] ?? EMPTY}
+            showCounts={ready && mineSites.length > 1}
+            active={focus === `site:${item.id}`}
+            onPress={() => onPickSite(item.id)}
+          />
+        ))
+      ) : ready && sites.length > 0 ? (
+        <Card>
+          <Empty
+            icon="business-outline"
+            title="No sites dedicated directly to you"
+            body={
+              isOverall
+                ? 'You supervise branch operations — see the Ops branch section above.'
+                : 'Ask your manager to assign sites in User access.'
+            }
+          />
+        </Card>
+      ) : null}
+
+      {isOverall ? (
+        <>
+          <Section title="Ops branch" icon="business-outline" />
+          {branchScope.map((branch) => {
+            const ids = branch.siteIds.filter((id) =>
+              sites.some((s) => s.id === id),
+            );
+            const counts = countsFor(ids);
+            return (
+              <BranchCard
+                key={branch.id}
+                branch={branch}
+                siteCount={ids.length}
+                counts={counts}
+                active={focus === `branch:${branch.id}`}
+                onPress={() => setFocus(`branch:${branch.id}`)}
+              />
+            );
+          })}
+        </>
+      ) : null}
 
       <Section
-        title={rollUp ? 'All sites' : 'This post'}
+        title={rolledUp ? (focusedSite ? 'This post' : scopeTitle) : 'This post'}
         icon="speedometer-outline"
       />
       <View style={styles.grid}>
@@ -310,7 +469,7 @@ export default function LiveBoardScreen() {
   );
 }
 
-/** One assigned site: visit status, today's visits, and a live mini roll-up. */
+/** One directly-assigned site: visit status, today's visits, live mini roll-up. */
 function SiteCard({
   site,
   counts,
@@ -371,6 +530,63 @@ function SiteCard({
           ))}
         </View>
       ) : null}
+    </Pressable>
+  );
+}
+
+/** Overall supervision: one ops branch and its live roll-up. */
+function BranchCard({
+  branch,
+  siteCount,
+  counts,
+  active,
+  onPress,
+}: {
+  branch: SupervisorBranchScope;
+  siteCount: number;
+  counts: BoardCounts;
+  active?: boolean;
+  onPress: () => void;
+}) {
+  const badges: Array<{ label: string; value: number; hot?: boolean }> = [
+    { label: 'On duty', value: counts.onDuty },
+    { label: 'Deployed', value: counts.deployed },
+    { label: 'Alerts', value: counts.unackedAlerts, hot: counts.unackedAlerts > 0 },
+    { label: 'Checks', value: counts.pendingAlertness },
+    { label: 'Incidents', value: counts.openIncidents, hot: counts.openIncidents > 0 },
+  ];
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.siteCard,
+        active && styles.siteCardActive,
+        pressed && { opacity: 0.9 },
+      ]}
+    >
+      <View style={styles.siteHead}>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.siteCode}>OPS BRANCH</Text>
+          <Text style={styles.siteName2}>{branch.name}</Text>
+        </View>
+        <StatusPill value={`${siteCount} site${siteCount === 1 ? '' : 's'}`} />
+      </View>
+      <View style={styles.badgeRow}>
+        {badges.map((badge) => (
+          <View key={badge.label} style={styles.badge}>
+            <Text
+              style={[
+                styles.badgeValue,
+                badge.hot && { color: colors.danger },
+              ]}
+            >
+              {badge.value}
+            </Text>
+            <Text style={styles.badgeLabel}>{badge.label}</Text>
+          </View>
+        ))}
+      </View>
     </Pressable>
   );
 }

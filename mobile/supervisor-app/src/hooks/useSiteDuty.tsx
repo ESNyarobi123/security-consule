@@ -8,7 +8,8 @@ import {
   type ReactNode,
 } from 'react';
 import {
-  listMySupervisorSites,
+  getSupervisorScope,
+  type SupervisorBranchScope,
   type SupervisorVisitSite,
 } from '@/services/attendance';
 import { getSelectedSiteId, setSelectedSiteId } from '@/services/sites';
@@ -17,6 +18,10 @@ type SiteDutyState = {
   ready: boolean;
   /** Every site on the supervisor's allowlist (server-scoped supervisor/me). */
   sites: SupervisorVisitSite[];
+  /** Sites granted directly to this supervisor (not via an ops branch). */
+  dedicatedSites: SupervisorVisitSite[];
+  /** Branches granted to this supervisor (overall branch supervision). */
+  branchScope: SupervisorBranchScope[];
   site: SupervisorVisitSite | null;
   error: string | null;
   refresh: () => Promise<void>;
@@ -28,17 +33,26 @@ const SiteDutyContext = createContext<SiteDutyState | null>(null);
 export function SiteDutyProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const [sites, setSites] = useState<SupervisorVisitSite[]>([]);
+  const [branchScope, setBranchScope] = useState<SupervisorBranchScope[]>([]);
   const [site, setSite] = useState<SupervisorVisitSite | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     setError(null);
     try {
-      const list = await listMySupervisorSites();
+      const scope = await getSupervisorScope();
+      const list = scope.sites;
       setSites(list);
+      setBranchScope(scope.branchScope);
       const saved = await getSelectedSiteId();
+      const dedicated = list.filter((s) => s.dedicated);
+      // Prefer a saved site, then a directly-assigned site, then any allowed
+      // site (overall branch supervisors have branch-expanded sites only).
       const next =
-        list.find((s) => s.id === saved) ?? list[0] ?? null;
+        list.find((s) => s.id === saved) ??
+        dedicated[0] ??
+        list[0] ??
+        null;
       setSite(next);
       if (next && next.id !== saved) {
         await setSelectedSiteId(next.id);
@@ -62,9 +76,23 @@ export function SiteDutyProvider({ children }: { children: ReactNode }) {
     })();
   }, [refresh]);
 
+  const dedicatedSites = useMemo(
+    () => sites.filter((s) => s.dedicated),
+    [sites],
+  );
+
   const value = useMemo(
-    () => ({ ready, sites, site, error, refresh, selectSite }),
-    [ready, sites, site, error, refresh, selectSite],
+    () => ({
+      ready,
+      sites,
+      dedicatedSites,
+      branchScope,
+      site,
+      error,
+      refresh,
+      selectSite,
+    }),
+    [ready, sites, dedicatedSites, branchScope, site, error, refresh, selectSite],
   );
 
   return (

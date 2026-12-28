@@ -108,6 +108,10 @@ export type Deployment = {
   id: string;
   guardId: string;
   siteId: string;
+  /** Guard duty post inside the site (enterprise.site_posts.id). */
+  postId?: string | null;
+  postCode?: string | null;
+  postName?: string | null;
   /** Required on create (G2); null on legacy seed rows until backfilled. */
   contractId?: string | null;
   contractNumber?: string | null;
@@ -340,6 +344,71 @@ export type SiteGate = {
   createdAt: string;
 };
 
+/** Guard duty post inside a geofenced site (distinct from a Gate). */
+export type SitePost = {
+  id: string;
+  organizationId: string;
+  siteId: string;
+  siteCode?: string | null;
+  siteName?: string | null;
+  code: string;
+  name: string;
+  description?: string | null;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export const listSitePosts = (
+  params?: { siteId?: string; active?: boolean },
+  token?: string,
+) => {
+  const sp = new URLSearchParams();
+  if (params?.siteId) sp.set('siteId', params.siteId);
+  if (typeof params?.active === 'boolean') {
+    sp.set('active', String(params.active));
+  }
+  const q = sp.toString() ? `?${sp}` : '';
+  return coreFetch<SitePost[]>(`/api/v1/enterprise/site-posts${q}`, { token });
+};
+
+export const createSitePost = (
+  body: {
+    siteId: string;
+    code: string;
+    name: string;
+    description?: string;
+  },
+  token?: string,
+) =>
+  coreFetch<SitePost>('/api/v1/enterprise/site-posts', {
+    method: 'POST',
+    body: JSON.stringify(body),
+    token,
+  });
+
+export const updateSitePost = (
+  id: string,
+  body: {
+    code?: string;
+    name?: string;
+    description?: string | null;
+    isActive?: boolean;
+  },
+  token?: string,
+) =>
+  coreFetch<SitePost>(`/api/v1/enterprise/site-posts/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(body),
+    token,
+  });
+
+export const deleteSitePost = (id: string, token?: string) =>
+  coreFetch<{ deleted: boolean; id: string }>(
+    `/api/v1/enterprise/site-posts/${id}`,
+    { method: 'DELETE', token },
+  );
+
 
 /** Marekebisho #6 — staff who may be rostered (excluded roles filtered). */
 export type ShiftableStaff = {
@@ -467,6 +536,8 @@ export const createDeployment = (
     contractId: string;
     startDate: string;
     endDate?: string;
+    /** Optional duty post within the site. */
+    postId?: string | null;
   },
   token?: string,
 ) =>
@@ -491,6 +562,7 @@ export const updateDeployment = (
     contractId?: string;
     startDate?: string;
     endDate?: string | null;
+    postId?: string | null;
   },
   token?: string,
 ) =>

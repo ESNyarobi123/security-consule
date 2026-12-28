@@ -120,7 +120,7 @@ export default function AlertnessScreen() {
       }
       renderItem={({ item }) => {
         const label =
-          names[item.guardId] || item.employeeNumber || item.guardId.slice(0, 8);
+          names[item.guardId] || 'Guard';
         return (
           <Card>
             <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>

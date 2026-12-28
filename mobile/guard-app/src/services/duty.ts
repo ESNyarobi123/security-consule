@@ -24,6 +24,12 @@ export type GuardDutySite = {
   geofenceRadiusM?: number;
 };
 
+export type GuardDutyPost = {
+  id: string;
+  code: string;
+  name: string;
+};
+
 export type GuardDutyShift = {
   id: string;
   name: string;
@@ -39,6 +45,7 @@ export type GuardDuty = {
   employeeNumber: string;
   fullName?: string | null;
   site?: GuardDutySite | null;
+  post?: GuardDutyPost | null;
   shift?: GuardDutyShift | null;
   deploymentId?: string | null;
   note: string;

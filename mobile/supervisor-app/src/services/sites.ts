@@ -31,7 +31,7 @@ export async function updateSiteGeofence(
   body: SiteGeofenceUpdate,
 ): Promise<SiteSummary> {
   return apiRequest<SiteSummary>(
-    `/enterprise/sites/${encodeURIComponent(id)}`,
+    `/enterprise/sites/${encodeURIComponent(id)}/geofence`,
     { method: 'PATCH', body },
   );
 }
@@ -44,7 +44,7 @@ export function siteLabel(
   fallbackId?: string,
 ): string {
   if (site) return `${site.code} — ${site.name}`;
-  if (fallbackId) return `Site ${fallbackId.slice(0, 8)}`;
+  if (fallbackId) return 'Site';
   return 'Unknown site';
 }
 

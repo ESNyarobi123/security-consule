@@ -83,6 +83,20 @@ export type SupervisorVisitSite = {
   openAttendanceId?: string | null;
   clockInAt?: string | null;
   todayVisits: number;
+  /** True when the site is granted directly to this supervisor (not via branch). */
+  dedicated?: boolean;
+};
+
+export type SupervisorBranchScope = {
+  id: string;
+  name: string;
+  /** Active site ids in the branch (branch-level "overall" supervision). */
+  siteIds: string[];
+};
+
+export type SupervisorScope = {
+  sites: SupervisorVisitSite[];
+  branchScope: SupervisorBranchScope[];
 };
 
 export type SupervisorVisitRecord = {
@@ -95,12 +109,20 @@ export type SupervisorVisitRecord = {
   duplicate?: boolean;
 };
 
+export async function getSupervisorScope(): Promise<SupervisorScope> {
+  const res = await apiRequest<{
+    sites?: SupervisorVisitSite[];
+    branchScope?: SupervisorBranchScope[];
+  }>('/attendance/supervisor/me');
+  return {
+    sites: Array.isArray(res?.sites) ? res.sites : [],
+    branchScope: Array.isArray(res?.branchScope) ? res.branchScope : [],
+  };
+}
+
 export async function listMySupervisorSites(): Promise<SupervisorVisitSite[]> {
-  const res = await apiRequest<{ sites?: SupervisorVisitSite[] }>(
-    '/attendance/supervisor/me',
-  );
-  const rows = res?.sites;
-  return Array.isArray(rows) ? rows : [];
+  const scope = await getSupervisorScope();
+  return scope.sites;
 }
 
 export async function supervisorSelfClockIn(body: {

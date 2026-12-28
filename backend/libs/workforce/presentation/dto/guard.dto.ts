@@ -152,6 +152,8 @@ export class GuardResponseDto {
   @ApiProperty() id!: string;
   @ApiProperty() organizationId!: string;
   @ApiProperty() userId!: string;
+  @ApiPropertyOptional({ nullable: true, type: String })
+  fullName!: string | null;
   @ApiProperty() employeeNumber!: string;
   @ApiProperty({ enum: GuardStatus }) status!: GuardStatus;
   @ApiProperty() deploymentEligible!: boolean;

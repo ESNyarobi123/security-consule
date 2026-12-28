@@ -23,6 +23,9 @@ export type Deployment = {
   id: string;
   guardId: string;
   siteId: string;
+  postId?: string | null;
+  postCode?: string | null;
+  postName?: string | null;
   status: string;
   contractNumber?: string | null;
   startDate: string;

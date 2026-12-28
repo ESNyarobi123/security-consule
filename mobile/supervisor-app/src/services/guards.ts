@@ -4,7 +4,8 @@ export type GuardSummary = {
   id: string;
   userId?: string;
   employeeNumber?: string;
-  fullName?: string;
+  fullName?: string | null;
+  employee?: { employeeId?: string; fullName?: string | null } | null;
   status?: string;
 };
 
@@ -19,10 +20,9 @@ export function guardNameMap(
 ): Record<string, string> {
   const map: Record<string, string> = {};
   for (const g of guards) {
-    const label =
-      g.fullName ||
-      g.employeeNumber ||
-      (g.id ? `Guard ${g.id.slice(0, 8)}` : 'Guard');
+    // The API exposes the name on employee.fullName (and now top-level
+    // fullName); never fall back to a truncated UUID as the displayed label.
+    const label = g.fullName || g.employee?.fullName || g.employeeNumber || 'Guard';
     if (g.id) map[g.id] = label;
   }
   return map;

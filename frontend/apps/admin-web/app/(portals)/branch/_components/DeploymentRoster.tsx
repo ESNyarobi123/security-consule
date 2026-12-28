@@ -155,6 +155,10 @@ export function DeploymentRoster({
             const s = r.status.trim().toUpperCase();
             const canEnd = s === 'ACTIVE';
             const contractLabel = r.contractNumber?.trim() || null;
+            const postLabel =
+              r.postCode || r.postName
+                ? [r.postCode, r.postName].filter(Boolean).join(' · ')
+                : null;
 
             return (
               <li key={r.id}>
@@ -189,6 +193,7 @@ export function DeploymentRoster({
                           <span className="truncate">
                             {site.primary}
                             {site.secondary ? ` — ${site.secondary}` : ''}
+                            {postLabel ? ` · Post ${postLabel}` : ''}
                           </span>
                         </p>
                         {contractLabel ? (
@@ -261,6 +266,11 @@ export function DeploymentRoster({
                       {site.secondary ? (
                         <p className="mt-0.5 truncate text-[11px] text-[#8a8886]">
                           {site.secondary}
+                        </p>
+                      ) : null}
+                      {postLabel ? (
+                        <p className="mt-0.5 truncate text-[11px] font-medium text-sky-800">
+                          Post {postLabel}
                         </p>
                       ) : null}
                     </div>

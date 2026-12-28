@@ -160,9 +160,7 @@ export default function ShiftsScreen() {
       renderItem={({ item }) => {
         const assignment = item.assignment;
         const label =
-          names[assignment.guardId] ||
-          assignment.employeeNumber ||
-          assignment.guardId.slice(0, 8);
+          names[assignment.guardId] || 'Guard';
         const active =
           ['SCHEDULED', 'ACTIVE'].includes(item.shift.status) &&
           (assignment.status === 'ASSIGNED' || assignment.status === 'CONFIRMED');
@@ -236,7 +234,7 @@ export default function ShiftsScreen() {
                     }}
                   >
                     <Text style={{ color: colors.accentInk, fontWeight: '700' }}>
-                      Use {names[guardId] ?? guardId.slice(0, 8)}
+                      Use {names[guardId] ?? 'Guard'}
                     </Text>
                   </Pressable>
                 ))

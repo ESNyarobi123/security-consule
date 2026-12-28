@@ -364,3 +364,62 @@ export class GateResponseDto {
   @ApiProperty() isActive!: boolean;
   @ApiProperty() createdAt!: Date;
 }
+
+export class CreateSitePostDto {
+  @ApiProperty({ description: 'Site this guard duty post belongs to' })
+  @IsString()
+  siteId!: string;
+
+  @ApiProperty({ example: 'POST-01' })
+  @IsString()
+  @MinLength(2)
+  code!: string;
+
+  @ApiProperty({ example: 'Main Gate Post' })
+  @IsString()
+  @MinLength(2)
+  name!: string;
+
+  @ApiPropertyOptional({ example: 'Static guard post beside the main entrance' })
+  @IsOptional()
+  @IsString()
+  description?: string;
+}
+
+export class UpdateSitePostDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MinLength(2)
+  code?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MinLength(2)
+  name?: string;
+
+  @ApiPropertyOptional({ nullable: true })
+  @IsOptional()
+  @IsString()
+  description?: string | null;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  isActive?: boolean;
+}
+
+export class SitePostResponseDto {
+  @ApiProperty() id!: string;
+  @ApiProperty() organizationId!: string;
+  @ApiProperty() siteId!: string;
+  @ApiPropertyOptional() siteCode?: string | null;
+  @ApiPropertyOptional() siteName?: string | null;
+  @ApiProperty() code!: string;
+  @ApiProperty() name!: string;
+  @ApiPropertyOptional() description?: string | null;
+  @ApiProperty() isActive!: boolean;
+  @ApiProperty() createdAt!: Date;
+  @ApiProperty() updatedAt!: Date;
+}

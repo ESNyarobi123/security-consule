@@ -42,6 +42,7 @@ type DeploymentRow = {
   organizationId: string;
   guardId: string;
   siteId: string;
+  postId?: string | null;
   contractId?: string | null;
   status: string;
   startDate: Date;
@@ -51,6 +52,11 @@ type DeploymentRow = {
 type ContractEnrichment = {
   contractNumber: string;
   customerId: string;
+};
+
+type PostEnrichment = {
+  code: string;
+  name: string;
 };
 
 @Injectable()
@@ -148,11 +154,21 @@ export class DeploymentsService {
       );
     }
 
+    const post = dto.postId
+      ? await this.validateSitePost(
+          dto.postId,
+          dto.siteId,
+          user.organizationId,
+          true,
+        )
+      : null;
+
     const deployment = await this.prisma.guardDeployment.create({
       data: {
         organizationId: user.organizationId,
         guardId: dto.guardId,
         siteId: dto.siteId,
+        postId: post?.id ?? null,
         contractId: contract.id,
         startDate: new Date(dto.startDate),
         endDate: dto.endDate ? new Date(dto.endDate) : undefined,
@@ -179,10 +195,14 @@ export class DeploymentsService {
       },
     });
 
-    return this.toDto(deployment, {
-      contractNumber: contract.contractNumber,
-      customerId: contract.customerId,
-    });
+    return this.toDto(
+      deployment,
+      {
+        contractNumber: contract.contractNumber,
+        customerId: contract.customerId,
+      },
+      post ? { code: post.code, name: post.name } : undefined,
+    );
   }
 
   async update(
@@ -240,8 +260,6 @@ export class DeploymentsService {
     if (!contractId) {
       throw new BadRequestException('contractId is required');
     }
-    let contract: { id: string; customerId: string; contractNumber: string } | null =
-      null;
     if (dto.contractId || dto.siteId || !existing.contractId) {
       const found = await this.prisma.contract.findFirst({
         where: { id: contractId, organizationId: user.organizationId },
@@ -276,11 +294,6 @@ export class DeploymentsService {
           `Site is not covered by contract ${found.contractNumber}; bind the site on the contract first`,
         );
       }
-      contract = {
-        id: found.id,
-        customerId: found.customerId,
-        contractNumber: found.contractNumber,
-      };
     }
 
     const startDate = dto.startDate
@@ -296,11 +309,29 @@ export class DeploymentsService {
       throw new BadRequestException('endDate must be on or after startDate');
     }
 
+    // Site post must belong to the final site; changing site without choosing
+    // a new post clears the old post so the assignment never crosses sites.
+    let postId = existing.postId ?? null;
+    if (dto.postId !== undefined) {
+      postId = dto.postId || null;
+    } else if (siteId !== existing.siteId) {
+      postId = null;
+    }
+    if (postId && (dto.postId !== undefined || siteId !== existing.siteId)) {
+      await this.validateSitePost(
+        postId,
+        siteId,
+        user.organizationId,
+        true,
+      );
+    }
+
     const updated = await this.prisma.guardDeployment.update({
       where: { id },
       data: {
         guardId,
         siteId,
+        postId,
         contractId,
         startDate,
         ...(dto.endDate !== undefined ? { endDate } : {}),
@@ -324,15 +355,6 @@ export class DeploymentsService {
       after: updated,
     });
 
-    const enrichment = contract
-      ? {
-          contractNumber: contract.contractNumber,
-          customerId: contract.customerId,
-        }
-      : undefined;
-    if (enrichment) {
-      return this.toDto(updated, enrichment);
-    }
     return this.enrichOne(updated);
   }
 
@@ -453,6 +475,30 @@ export class DeploymentsService {
     return enriched!;
   }
 
+  private async validateSitePost(
+    postId: string,
+    siteId: string,
+    organizationId: string,
+    requireActive: boolean,
+  ) {
+    const post = await this.prisma.sitePost.findFirst({
+      where: { id: postId, organizationId },
+      select: { id: true, siteId: true, code: true, name: true, isActive: true },
+    });
+    if (!post) throw new NotFoundException('Site post not found in organization');
+    if (post.siteId !== siteId) {
+      throw new BadRequestException(
+        'Site post does not belong to the selected site',
+      );
+    }
+    if (requireActive && !post.isActive) {
+      throw new BadRequestException(
+        `Site post ${post.code} is inactive; reactivate it before assigning`,
+      );
+    }
+    return post;
+  }
+
   private async enrichMany(
     rows: DeploymentRow[],
   ): Promise<DeploymentResponseDto[]> {
@@ -463,23 +509,41 @@ export class DeploymentsService {
           .filter((id): id is string => Boolean(id)),
       ),
     ];
+    const postIds = [
+      ...new Set(
+        rows.map((r) => r.postId).filter((id): id is string => Boolean(id)),
+      ),
+    ];
+    const [contracts, posts] = await Promise.all([
+      contractIds.length > 0
+        ? this.prisma.contract.findMany({
+            where: { id: { in: contractIds } },
+            select: { id: true, contractNumber: true, customerId: true },
+          })
+        : Promise.resolve([]),
+      postIds.length > 0
+        ? this.prisma.sitePost.findMany({
+            where: { id: { in: postIds } },
+            select: { id: true, code: true, name: true },
+          })
+        : Promise.resolve([]),
+    ]);
     const enrichById = new Map<string, ContractEnrichment>();
-    if (contractIds.length > 0) {
-      const contracts = await this.prisma.contract.findMany({
-        where: { id: { in: contractIds } },
-        select: { id: true, contractNumber: true, customerId: true },
+    for (const c of contracts) {
+      enrichById.set(c.id, {
+        contractNumber: c.contractNumber,
+        customerId: c.customerId,
       });
-      for (const c of contracts) {
-        enrichById.set(c.id, {
-          contractNumber: c.contractNumber,
-          customerId: c.customerId,
-        });
-      }
+    }
+    const postById = new Map<string, PostEnrichment>();
+    for (const p of posts) {
+      postById.set(p.id, { code: p.code, name: p.name });
     }
     return rows.map((d) =>
       this.toDto(
         d,
         d.contractId ? enrichById.get(d.contractId) : undefined,
+        d.postId ? postById.get(d.postId) : undefined,
       ),
     );
   }
@@ -487,11 +551,15 @@ export class DeploymentsService {
   private toDto(
     d: DeploymentRow,
     enrich?: ContractEnrichment,
+    post?: PostEnrichment,
   ): DeploymentResponseDto {
     return {
       id: d.id,
       guardId: d.guardId,
       siteId: d.siteId,
+      postId: d.postId ?? null,
+      postCode: post?.code ?? null,
+      postName: post?.name ?? null,
       contractId: d.contractId ?? null,
       contractNumber: enrich?.contractNumber ?? null,
       customerId: enrich?.customerId ?? null,
